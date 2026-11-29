@@ -26,7 +26,7 @@ class Snake {
         this.color = color;
         this.active = true;
         this.stunned = false;   // congelada por veneno
-        this.waiting = false;   // detenida despues de un choque
+        this.waiting = false;   // detenida por un choque o porque el jugador se desconecto
         this.directionName = direction;
         this.nextDirectionName = direction;
         this.direction = DIRECTIONS[direction];
@@ -36,6 +36,8 @@ class Snake {
             x: head.x - this.direction.x * i,
             y: head.y - this.direction.y * i
         }));
+        // Color de cada segmento, en el mismo orden que body. No se mueve con las celdas.
+        this.colors = Array.from({ length }, () => color);
         this.score = 0;
         this.foodEaten = 0;
         this.poisonEaten = 0;
@@ -59,6 +61,16 @@ class Snake {
      */
     getLength() {
         return this.body.length;
+    }
+
+    /**
+     * Objetivo: obtener el color de un segmento.
+     * Entradas: index (posicion en body; 0 es la cabeza).
+     * Salidas: color del segmento.
+     * Restricciones: si el segmento no tiene color propio, usa el del jugador.
+     */
+    segmentColor(index) {
+        return this.colors[index] ?? this.color;
     }
 
     /**
@@ -115,10 +127,13 @@ class Snake {
     /**
      * Avanza el cuerpo de la serpiente una celda.
      * Si la serpiente no debe crecer remueve la cola.
+     * El color del segmento nuevo queda justo detras de la cabeza, que siempre conserva
+     * el color del jugador para poder reconocerlo.
      *
      * @param {boolean} growTail - Si debe mantener la cola (crece hacia adelante).
+     * @param {string|null} segmentColor - Color del segmento nuevo (null: el del jugador).
      */
-    move(growTail = false) {
+    move(growTail = false, segmentColor = null) {
         if (!this.canMove()) return;
         this.direction = this.nextDirection;
         this.directionName = this.nextDirectionName;
@@ -127,7 +142,9 @@ class Snake {
             y: this.head.y + this.direction.y
         });
 
-        if (!growTail) {
+        if (growTail) {
+            this.colors.splice(1, 0, segmentColor ?? this.color);
+        } else {
             this.decreaseLength();
         }
     }
@@ -163,7 +180,10 @@ class Snake {
     applyPenalty(amount) {
         const penalty = Math.max(0, Math.floor(amount));
         const removed = Math.min(penalty, this.body.length - 1);
-        if (removed > 0) this.body.splice(-removed, removed);
+        if (removed > 0) {
+            this.body.splice(-removed, removed);
+            this.colors.splice(this.body.length);
+        }
         return removed;
     }
 
@@ -173,6 +193,18 @@ class Snake {
      */
     resetMovement() {
         this.waiting = true;
+    }
+
+    /**
+     * Objetivo: detener la serpiente de un jugador que se desconecto.
+     * Entradas: ninguna.
+     * Salidas: ninguna.
+     * Restricciones: no cuenta como choque. Si no estaba detenida por un choque, borra el ultimo,
+     *                para que el cliente no muestre ese aviso cuando el jugador vuelva.
+     */
+    pause() {
+        if (!this.waiting) this.lastCollision = null;
+        this.resetMovement();
     }
 
     /**

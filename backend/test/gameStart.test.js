@@ -85,6 +85,58 @@ describe('arranque de la partida', () => {
     assert.equal(ana.ready, false);
   });
 
+  test('la serpiente de quien se desconecta se detiene y vuelve a moverse con una flecha', () => {
+    ['ana', 'beto'].forEach((nickname) => { game.enter(nickname); game.setReady(nickname); });
+    for (let i = 0; i < 3; i += 1) mock.timers.tick(1000);
+    assert.equal(game.status, 'playing');
+    const snake = game.map.snakes.get('beto');
+    snake.body = [{ x: 10, y: 10 }];
+    snake.lastCollision = { type: 'wall', with: null, tick: 1 };
+
+    game.disconnect('beto');
+    game.eventPerTick();
+    game.eventPerTick();
+    assert.deepEqual(snake.head, { x: 10, y: 10 });
+    const beto = game.toState().players[1];
+    assert.deepEqual([beto.connected, beto.stopped, beto.collisions, beto.lastCollision], [false, true, 0, null]);
+
+    game.enter('beto');
+    game.eventPerTick();
+    assert.deepEqual(snake.head, { x: 10, y: 10 });
+    assert.equal(game.changeDirection('beto', 'up'), true);
+    game.map.snakes.get('ana').resetMovement();
+    game.eventPerTick();
+    assert.deepEqual(snake.head, { x: 10, y: 9 });
+  });
+
+  test('si ya estaba detenida por un choque, al desconectarse conserva ese aviso', () => {
+    const snake = game.map.snakes.get('beto');
+    game.status = 'playing';
+    snake.lastCollision = { type: 'wall', with: null, tick: 1 };
+    snake.resetMovement();
+    game.disconnect('beto');
+    assert.equal(snake.lastCollision.type, 'wall');
+  });
+
+  test('quien se va durante la cuenta regresiva empieza con la serpiente detenida', () => {
+    ['ana', 'beto'].forEach((nickname) => { game.enter(nickname); game.setReady(nickname); });
+    game.disconnect('beto');
+    for (let i = 0; i < 3; i += 1) mock.timers.tick(1000);
+    assert.equal(game.status, 'playing');
+    assert.equal(game.map.snakes.get('beto').waiting, true);
+    assert.equal(game.map.snakes.get('ana').waiting, false);
+  });
+
+  test('la partida termina bien aunque alguien se haya ido', () => {
+    ['ana', 'beto'].forEach((nickname) => { game.enter(nickname); game.setReady(nickname); });
+    for (let i = 0; i < 3; i += 1) mock.timers.tick(1000);
+    game.disconnect('beto');
+    game.tickCount = 60 * game.movesPerSecond - 1;
+    game.eventPerTick();
+    assert.equal(game.status, 'finished');
+    assert.deepEqual(game.result.players.map((p) => p.nickname).sort(), ['ana', 'beto']);
+  });
+
   test('stop() cancela la cuenta regresiva', () => {
     ['ana', 'beto'].forEach((nickname) => { game.enter(nickname); game.setReady(nickname); });
     game.stop();

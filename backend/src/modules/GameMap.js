@@ -21,7 +21,8 @@ class GameMap {
     /**
      * Objetivo: crear un mapa para el juego y controlar sus celdas.
      * Entradas: rows, columns (tamaño del tablero), foodScore (puntos por comida),
-     *           options { foodPerPlayer, maxPoison, collisionPenalty, poisonPenalty }.
+     *           options { foodPerPlayer, maxPoison, collisionPenalty, poisonPenalty,
+     *           foodColors (colores de la comida; vacio = comida sin color) }.
      * Salidas: instancia de GameMap vacia.
      * Restricciones: rows y columns deben ser enteros positivos.
      */
@@ -38,6 +39,7 @@ class GameMap {
         this.maxPoison = options.maxPoison ?? 1;
         this.collisionPenalty = options.collisionPenalty ?? 1;
         this.poisonPenalty = options.poisonPenalty ?? 1;
+        this.foodColors = options.foodColors ?? [];
         this.snakes = new Map();
         this.food = [];
         this.poison = [];
@@ -147,6 +149,27 @@ class GameMap {
     }
 
     /**
+     * Objetivo: elegir al azar el color de una comida nueva.
+     * Entradas: ninguna.
+     * Salidas: uno de foodColors, o null si la tematica no usa comida de colores.
+     * Restricciones: ninguna.
+     */
+    randomFoodColor() {
+        if (this.foodColors.length === 0) return null;
+        return this.foodColors[Math.floor(Math.random() * this.foodColors.length)];
+    }
+
+    /**
+     * Objetivo: obtener la comida de una celda.
+     * Entradas: position ({ x, y }).
+     * Salidas: la comida ({ x, y, color }) o null si no hay.
+     * Restricciones: ninguna.
+     */
+    getFoodAt(position) {
+        return this.food.find(cell => this.samePosition(cell, position)) ?? null;
+    }
+
+    /**
      * Genera comida hasta tener foodPerPlayer por cada serpiente.
      *
      * @returns {number} cantidad de comida añadida.
@@ -160,7 +183,7 @@ class GameMap {
             attempts++;
             const position = this.getRandomCell();
             if (this.isFree(position)) {
-                this.food.push(position);
+                this.food.push({ ...position, color: this.randomFoodColor() });
                 added++;
             }
         }
@@ -563,7 +586,7 @@ class GameMap {
      *   { type: 'poison', snakeId, position, removedSegments }
      * Restricciones: primero resuelve los choques (las que chocan pierden collisionPenalty
      *                segmentos y quedan detenidas); despues mueve al resto, que come comida
-     *                (crece 1 hacia adelante) o veneno (pierde poisonPenalty y queda congelada).
+     *                (crece 1 hacia adelante, con el color de la comida) o veneno (pierde poisonPenalty y queda congelada).
      *                Al final repone la comida.
      */
     update() {
@@ -594,12 +617,12 @@ class GameMap {
         for (const snake of this.getMovingSnakes()) {
             if (collided.has(snake.id)) continue;
             const nextMove = nextMovements.get(snake.id);
-            const ateFood = this.checkFoodConsumption(nextMove);
+            const food = this.getFoodAt(nextMove);
             const atePoison = this.checkPoisonConsumption(nextMove);
 
-            snake.move(ateFood);
+            snake.move(food !== null, food?.color ?? null);
 
-            if (ateFood) {
+            if (food) {
                 this.removeFood(nextMove);
                 snake.eatFood(this.foodScore);
 
@@ -644,4 +667,3 @@ class GameMap {
 }
 
 module.exports = { GameMap, COLLISION_TYPES };
-

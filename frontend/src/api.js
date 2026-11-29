@@ -26,6 +26,16 @@ export function fetchPublicConfig() {
 }
 
 /**
+ * Objetivo: obtener el historial de ganadores.
+ * Entradas: ninguna.
+ * Salidas: promesa con un arreglo de RankingEntry, de la partida más reciente a la más antigua.
+ * Restricciones: ver getJson.
+ */
+export function fetchRanking() {
+  return getJson('/ranking');
+}
+
+/**
  * Objetivo: obtener el resultado guardado de una partida terminada.
  * Entradas: code (código de la partida).
  * Salidas: promesa con un objeto GameResult.

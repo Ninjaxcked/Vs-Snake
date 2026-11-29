@@ -92,12 +92,12 @@ function renderApp(path, { strict = false } = {}) {
 
 /**
  * Objetivo: beto crea una partida, ana se une desde la interfaz y la sala queda completa.
- * Entradas: mode (tipo de partida), options (ver renderApp).
+ * Entradas: mode (tipo de partida), options ({ theme } y las de renderApp).
  * Salidas: promesa con el código de la partida.
  * Restricciones: ninguna.
  */
-async function fillRoom(mode, options) {
-  const { game } = await request(beto, 'lobby:create', { mode, theme: 'standard', maxPlayers: 2, color: RED });
+async function fillRoom(mode, { theme = 'standard', ...options } = {}) {
+  const { game } = await request(beto, 'lobby:create', { mode, theme, maxPlayers: 2, color: RED });
   renderApp('/unirse', options);
   await userEvent.click(await screen.findByRole('button', { name: new RegExp(game.code) }));
   await userEvent.click(screen.getByRole('button', { name: 'Unirse' }));
@@ -107,7 +107,7 @@ async function fillRoom(mode, options) {
 
 /**
  * Objetivo: llevar la partida hasta que empieza, como lo harían los jugadores.
- * Entradas: mode, options (ver renderApp).
+ * Entradas: mode, options (ver fillRoom).
  * Salidas: promesa con el Game del servidor, ya en 'playing'.
  * Restricciones: ninguna.
  */
@@ -203,6 +203,23 @@ describe('del lobby al juego (A7)', () => {
     expect(await screen.findByRole('img', { name: /Tablero/ })).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 100));
     expect(game.players.get('ana').connected).toBe(true);
+
+    // Su serpiente quedó detenida; una flecha la vuelve a mover.
+    expect(await screen.findByText(/Tu serpiente está detenida/)).toBeInTheDocument();
+    const snake = game.map.snakes.get('ana');
+    snake.body = [{ x: 10, y: 10 }];
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    await waitFor(() => expect(screen.queryByText(/Tu serpiente está detenida/)).not.toBeInTheDocument());
+    expect(snake.waiting).toBe(false);
+  });
+
+  test('si otro jugador cierra la pestaña, se ve como desconectado y la partida sigue', async () => {
+    const game = await startGame({ type: 'time', value: 2 });
+    beto.disconnect();
+    expect(await screen.findByText('Desconectado')).toBeInTheDocument();
+    const { tickCount } = game;
+    await waitFor(() => expect(game.tickCount).toBeGreaterThan(tickCount));
+    expect(screen.getByRole('img', { name: /Tablero/ })).toBeInTheDocument();
   });
 
   test('una partida que no existe muestra el error', async () => {
@@ -269,6 +286,20 @@ describe('información durante el juego (B7)', () => {
     expect(rowValues('ana')[2]).toBe('1');
     expect(snake.stunned).toBe(true);
     await waitFor(() => expect(screen.queryByText(/Comiste veneno/)).not.toBeInTheDocument(), { timeout: 4000 });
+  });
+});
+
+describe('temática Fruit Mix (B10)', () => {
+  test('la serpiente se dibuja con el color de la comida que se comió', async () => {
+    const game = await startGame({ type: 'time', value: 2 }, { theme: 'fruitMix' });
+    const snake = park(game, 'ana', 1, 10);
+    const fruit = '#123456'; // color que no usa nadie más, para reconocerlo en el dibujo
+    game.map.poison = [];
+    game.map.food = [{ x: 6, y: 10, color: fruit }, { x: 0, y: 0, color: fruit }];
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    await waitFor(() => expect(snake.colors).toEqual([snake.color, fruit]));
+    await waitFor(() => expect(drawn).toContain(fruit));
   });
 });
 

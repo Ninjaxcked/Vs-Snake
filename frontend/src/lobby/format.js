@@ -26,3 +26,13 @@ export function formatMode(mode) {
     ? `Por tiempo · ${mode.value} min`
     : `Por largo · ${mode.value} segmentos`;
 }
+
+/**
+ * Objetivo: nombre corto del tipo de partida con su valor, para tablas.
+ * Entradas: mode ({ type: 'time' | 'length', value }).
+ * Salidas: por ejemplo 'Tiempo (2 min)' o 'Largo (10)'.
+ * Restricciones: ninguna.
+ */
+export function formatModeShort(mode) {
+  return mode.type === 'time' ? `Tiempo (${mode.value} min)` : `Largo (${mode.value})`;
+}

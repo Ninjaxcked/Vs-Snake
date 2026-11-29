@@ -6,7 +6,7 @@ import MenuPage from './pages/MenuPage.jsx';
 import CreateGamePage from './pages/CreateGamePage.jsx';
 import JoinGamePage from './pages/JoinGamePage.jsx';
 import WaitingRoomPage from './pages/WaitingRoomPage.jsx';
-import PlaceholderPage from './pages/PlaceholderPage.jsx';
+import RankingPage from './pages/RankingPage.jsx';
 import GamePage from './pages/GamePage.jsx';
 
 /**
@@ -25,7 +25,7 @@ export default function App() {
           <Route path="/crear" element={<CreateGamePage />} />
           <Route path="/unirse" element={<JoinGamePage />} />
           <Route path="/sala/:code" element={<WaitingRoomPage />} />
-          <Route path="/ranking" element={<PlaceholderPage title="Ranking" />} />
+          <Route path="/ranking" element={<RankingPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>
