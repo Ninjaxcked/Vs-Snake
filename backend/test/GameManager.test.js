@@ -1,7 +1,7 @@
 /**
  * Pruebas de GameManager: reparto de game:state y game:over a la room de la partida (B6).
  */
-const { describe, test, beforeEach, afterEach } = require('node:test');
+const { describe, test, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const config = require('../config/config.json');
 const { GameManager } = require('../src/games/GameManager');
@@ -90,6 +90,52 @@ describe('GameManager', () => {
       console.error = originalError;
       broken.dispose();
     }
+  });
+
+  test('si la base falla un momento, reintenta hasta guardar', async () => {
+    const { io } = fakeIo();
+    let calls = 0;
+    const flaky = {
+      saveResult: async () => {
+        calls += 1;
+        if (calls < 3) throw new Error('sin conexión');
+      }
+    };
+    const errors = mock.method(console, 'error', () => {});
+    const retrying = new GameManager({ io, config: { ...config, database: { saveRetrySeconds: [0.01, 0.01] } }, repository: flaky });
+    try {
+      // El temporizador de los reintentos no mantiene vivo el proceso: la prueba espera con otro.
+      const keepAlive = setTimeout(() => {}, 2000);
+      assert.equal(await retrying.save({ code: 'RETRY1' }), true);
+      assert.equal(calls, 3);
+      assert.equal(errors.mock.callCount(), 2);
+
+      flaky.saveResult = async () => { throw new Error('sin conexión'); };
+      assert.equal(await retrying.save({ code: 'RETRY2' }), false);
+      clearTimeout(keepAlive);
+    } finally {
+      errors.mock.restore();
+    }
+  });
+
+  test('waitForSaves espera los resultados pendientes, pero no más del límite', async () => {
+    let finishSave;
+    const slow = { saveResult: () => new Promise((resolve) => { finishSave = resolve; }) };
+    const { io } = fakeIo();
+    const saving = new GameManager({ io, config, repository: slow });
+    const game = saving.create({ code: 'SLOW01', theme: 'standard', mode: { type: 'length', value: 5 }, players: PLAYERS });
+    game.status = 'playing';
+    game.map.snakes.get('ana').body = Array.from({ length: 5 }, (_, i) => ({ x: i, y: 0 }));
+    game.map.snakes.get('ana').resetMovement();
+    game.eventPerTick();
+    assert.equal(saving.pendingSaves.size, 1);
+
+    await saving.waitForSaves(20);
+    assert.equal(saving.pendingSaves.size, 1);
+
+    setTimeout(finishSave, 20);
+    await saving.waitForSaves(2000);
+    assert.equal(saving.pendingSaves.size, 0);
   });
 
   test('dispose detiene los ciclos de juego', () => {

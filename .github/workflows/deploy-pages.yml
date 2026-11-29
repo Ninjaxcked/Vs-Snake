@@ -1,0 +1,90 @@
+# Pasa las pruebas y publica el frontend en GitHub Pages con cada cambio en main.
+# Requiere: Settings > Pages > Source = GitHub Actions, y la variable de Actions VITE_SERVER_URL.
+name: Publicar frontend en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Si llega un cambio nuevo, espera a que termine la publicación en curso.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Pruebas del backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm test
+      # Las pruebas de integración del frontend usan el backend instalado en el paso anterior.
+      - name: Pruebas del frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+
+  deploy:
+    name: Publicar
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
+    steps:
+      - name: Revisar VITE_SERVER_URL
+        run: |
+          case "$VITE_SERVER_URL" in
+            https://?*) ;;
+            *)
+              echo "::error::Falta la variable VITE_SERVER_URL (https://...) en Settings > Secrets and variables > Actions > Variables"
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Obtener la ruta del sitio
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Compilar
+        working-directory: frontend
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@v5

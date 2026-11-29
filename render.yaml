@@ -1,0 +1,21 @@
+# Configuración del backend en Render (Blueprint). Guía: README.md, sección "Publicación".
+services:
+  - type: web
+    name: vs-snake
+    runtime: node
+    plan: free
+    region: virginia
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.20.0
+      - key: NODE_ENV
+        value: production
+      # sync: false = el valor se escribe en el panel de Render y nunca se sube al repositorio.
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

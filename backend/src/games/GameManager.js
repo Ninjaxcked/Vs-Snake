@@ -27,6 +27,7 @@ class GameManager {
     this.repository = repository;
     this.games = new Map();        // code -> Game
     this.gameOfPlayer = new Map(); // nickname -> code
+    this.pendingSaves = new Set(); // promesas de los resultados que se están guardando
   }
 
   /**
@@ -142,7 +143,8 @@ class GameManager {
     game.on('over', (result) => {
       this.io.to(code).emit(EVENTS.GAME_OVER, result);
       this.forget(code);
-      this.save(result);
+      const pending = this.save(result).finally(() => this.pendingSaves.delete(pending));
+      this.pendingSaves.add(pending);
     });
 
     this.games.set(code, game);
@@ -153,15 +155,42 @@ class GameManager {
   /**
    * Objetivo: guardar el resultado de una partida sin que un error de la base tumbe el servidor.
    * Entradas: result (GameResult).
-   * Salidas: ninguna.
-   * Restricciones: el error se escribe en la consola; el evento game:over ya se envió.
+   * Salidas: promesa con true si se guardó, o false si fallaron todos los intentos.
+   * Restricciones: nunca rechaza la promesa. Si falla, espera los segundos de
+   *                config.database.saveRetrySeconds antes de cada nuevo intento. Los errores se
+   *                escriben en la consola; el evento game:over ya se envió.
    */
-  save(result) {
-    try {
-      this.repository.saveResult(result);
-    } catch (error) {
-      console.error(`No se pudo guardar el resultado de la partida ${result.code}:`, error);
+  async save(result) {
+    const waits = this.config.database?.saveRetrySeconds ?? [];
+    for (let attempt = 0; attempt <= waits.length; attempt += 1) {
+      try {
+        await this.repository.saveResult(result);
+        return true;
+      } catch (error) {
+        console.error(
+          `No se pudo guardar la partida ${result.code} (intento ${attempt + 1} de ${waits.length + 1}):`,
+          error.message
+        );
+      }
+      if (attempt < waits.length) {
+        // unref: un reintento pendiente no impide que el proceso termine.
+        await new Promise((resolve) => { setTimeout(resolve, waits[attempt] * 1000).unref(); });
+      }
     }
+    return false;
+  }
+
+  /**
+   * Objetivo: esperar a que se guarden los resultados pendientes (al apagar el servidor).
+   * Entradas: timeoutMs (espera máxima).
+   * Salidas: promesa que termina al guardarse todos o al acabarse el tiempo.
+   * Restricciones: ninguna.
+   */
+  async waitForSaves(timeoutMs) {
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+    await Promise.race([Promise.all(this.pendingSaves), timeout]);
+    clearTimeout(timer);
   }
 
   /**
