@@ -51,6 +51,7 @@ function startSocketTestServer(options) {
         }),
         close: () => new Promise((done) => {
           clients.forEach((client) => client.close());
+          deps.games.dispose();
           io.close(() => {
             deps.lobby.dispose();
             done();

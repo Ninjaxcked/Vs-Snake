@@ -38,6 +38,8 @@ Toda respuesta es una de estas dos formas:
 | `GAME_ALREADY_STARTED` | La partida ya empezó. |
 | `COLOR_TAKEN` | Otro jugador de esa partida ya eligió ese color. |
 | `ALREADY_IN_GAME` | El jugador ya está en otra partida. |
+| `NOT_FOUND` | La ruta de la API no existe. |
+| `SERVER_ERROR` | Falló algo en el servidor. El detalle solo queda en su consola. |
 
 ### Reglas generales
 
@@ -153,6 +155,7 @@ El color queda bloqueado para los demás jugadores de esa partida.
 | `{ code }` | `{ ok: true }` o error `GAME_NOT_FOUND` si el jugador no está en esa partida |
 
 Libera el color del jugador. Si la partida queda vacía, se cancela con motivo `'empty'`.
+También sirve para salir de una partida en juego (ver **Desconexiones** en la sección 5).
 Si un jugador se desconecta mientras está en una partida en espera, el servidor hace lo mismo.
 
 ### `lobby:update` — servidor → todos los clientes con login
@@ -180,11 +183,16 @@ Cada jugador lo envía al presionar **Entrar** (solo si la partida está complet
 
 Desde aquí el cliente muestra el tablero. Las flechas no hacen nada todavía.
 
+El primer jugador que entra saca la partida del lobby y crea la partida en juego; los demás entran a esa misma.
+Se puede repetir, y sirve para volver a una partida después de desconectarse. Errores: `GAME_NOT_FOUND` (no
+existe, ya terminó o el jugador no está en ella), `INVALID_DATA` (todavía no está completa), `GAME_ALREADY_STARTED`
+(la partida es de otros jugadores) y `ALREADY_IN_GAME`.
+
 ### `game:ready` — cliente → servidor (sin respuesta)
 
 `{}`. Se envía cuando el jugador presiona la tecla `config.lobby.startKey` (**u**).
 
-**Decisión:** la cuenta regresiva empieza cuando **todos** los jugadores de la partida presionaron **u**.
+**Decisión:** la cuenta regresiva empieza cuando **todos** los jugadores conectados de la partida presionaron **u**.
 Mientras tanto, `game:state` muestra quién está listo (`players[i].ready`). Repetir el evento no tiene efecto.
 
 ### `game:countdown` — servidor → jugadores de la partida
@@ -212,7 +220,7 @@ Si la serpiente estaba detenida por un choque, una dirección válida la vuelve 
 ### `game:state` — servidor → jugadores de la partida
 
 Se envía en cada tick (`config.snake.movesPerSecond` veces por segundo), y también cuando un jugador
-entra o presiona **u** antes de empezar.
+entra, presiona **u**, se va o vuelve, y cuando empiezan la cuenta regresiva y la partida.
 
 ### Objeto `GameState`
 
@@ -242,7 +250,7 @@ entra o presiona **u** antes de empezar.
       foodEaten: 0,
       poisonEaten: 0,
       collisions: 0,
-      stopped: false,          // true después de chocar, hasta que elija otra dirección
+      stopped: false,          // true después de chocar o desconectarse, hasta que elija una dirección
       frozenSecondsLeft: 0,    // > 0 mientras está congelado por veneno
       lastCollision: null      // o { type: 'wall' | 'self' | 'snake' | 'headOn', with: 'beto' | null, tick: 42 }
     }
@@ -253,7 +261,9 @@ entra o presiona **u** antes de empezar.
 ```
 
 - Cada segmento lleva su propio `color`. En `standard` todos son del color del jugador. En `fruitMix`,
-  cada segmento nuevo toma el color de la comida que se comió.
+  cada segmento nuevo toma el color de la comida que se comió. Ese color queda justo detrás de la cabeza,
+  que conserva el color del jugador. Al perder segmentos se quitan los de la cola. En `standard`, la comida
+  lleva `color: null`.
 - Con `lastCollision` y `frozenSecondsLeft` se muestran los avisos de "chocaste" y "congelado".
 
 ### `game:over` — servidor → jugadores de la partida
@@ -283,8 +293,16 @@ Si hay un empate en largo, los jugadores empatados comparten el mismo `position`
 
 ### Desconexiones
 
-Si un jugador se desconecta durante la partida, se queda en `players` con `connected: false`.
-El detalle de qué pasa con su serpiente lo define B9 (`feature/robustez`) y se anota aquí.
+Si un jugador sale (`lobby:leave`) o se desconecta después de que la partida dejó el lobby, se queda en
+`players` con `connected: false` y queda libre para unirse a otra.
+Puede volver con `game:enter` si no está en otra. Si nadie queda conectado, la partida se elimina y no se guarda.
+Antes de empezar, los desconectados no cuentan para la tecla **u**.
+
+**Decisión (B9):** la serpiente de un jugador desconectado **se detiene** y sigue en el tablero, así que los
+demás pueden chocar con ella. No cuenta como choque ni pierde segmentos. Si el jugador vuelve, la mueve con
+una flecha (`stopped: true` y `lastCollision: null` mientras tanto). Al terminar, sus datos entran en el
+resultado con las mismas reglas que los demás: gana quien tenga el mayor largo. Quien se va durante la
+cuenta regresiva empieza con la serpiente detenida.
 
 ## 6. API REST
 
@@ -333,6 +351,13 @@ Contiene los parámetros que el cliente necesita para sus formularios:
 
 ### Almacenamiento
 
-Por ahora los resultados se guardan en `InMemoryGameRepository` y se pierden al reiniciar el servidor.
-En A8 (`feature/persistencia`) se reemplaza por `GameRepository` (SQLite), que tendrá los mismos
-métodos: `saveResult(result)`, `getRanking()` y `getGameStats(code)`.
+Los resultados se guardan en SQLite con la clase `GameRepository` (`better-sqlite3`), así que no se
+pierden al reiniciar el servidor. Tiene tres métodos: `saveResult(result)`, `getRanking()` y
+`getGameStats(code)`.
+
+- El archivo es `backend/data/vs-snake.sqlite` (`config.database.path`); se puede cambiar con la
+  variable de entorno `DB_PATH`. La carpeta se crea sola y no se sube al repositorio.
+- Tablas: `games` (una fila por partida) y `game_players` (una fila por jugador de cada partida, con
+  `position`, `color`, `length`, `food_eaten`, `poison_eaten`, `collisions` e `is_winner`).
+- Guardar una partida es una transacción: se guardan la partida y todos sus jugadores, o nada.
+- `InMemoryGameRepository` tiene los mismos métodos y se usa solo en las pruebas.
