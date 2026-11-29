@@ -557,6 +557,11 @@ kbd {
   border-color: #4fc3f7;
 }
 
+.notice-paused {
+  background: rgba(154, 160, 166, 0.16);
+  border-color: var(--muted);
+}
+
 .table-scroll {
   overflow-x: auto;
 }
@@ -615,4 +620,38 @@ kbd {
 
 .result-actions {
   margin-top: 1.5rem;
+}
+
+/* Ranking (pages/RankingPage.jsx). */
+.card-ranking {
+  width: min(94vw, 720px);
+}
+
+.ranking-scroll {
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.ranking-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+
+.ranking-table th,
+.ranking-table td {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ranking-table th:nth-child(2),
+.ranking-table td:nth-child(2) {
+  text-align: right;
+}
+
+.ranking-winners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
 }

@@ -145,6 +145,75 @@ describe('eventos game:* por Socket.IO', () => {
     assert.equal((await request(ana, 'lobby:list', {})).ok, true);
   });
 
+  test('si no se puede crear el tablero, responde con error y la partida sigue en el lobby', async () => {
+    await request(beto, 'lobby:join', { code, color: BLUE });
+    const original = server.deps.games.create;
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      server.deps.games.create = () => { throw new Error('No hay lugar'); };
+      assert.equal((await request(ana, 'game:enter', { code })).error.code, 'SERVER_ERROR');
+    } finally {
+      server.deps.games.create = original;
+      console.error = originalError;
+    }
+    assert.equal((await request(ana, 'lobby:list', {})).games.length, 1);
+    assert.equal((await request(ana, 'game:enter', { code })).ok, true);
+  });
+
+  test('cualquier dato inválido en cualquier evento no tumba el servidor ni la partida', async () => {
+    await request(beto, 'lobby:join', { code, color: BLUE });
+    await play();
+    const guest = await server.connect();
+    const carla = await player('carla');
+    const junk = [undefined, null, 0, -1, 1.5, '', 'texto', true, [], [1], {}, { code: null }, { code: {} },
+      { code: 'ZZZZZZ' }, { code: '<script>' }, { nickname: {} }, { direction: [] },
+      { color: {}, code: 'ABC123' }, { color: 5, code: 'ABC123' },
+      { mode: null }, { mode: [] }, { mode: 'time', theme: {}, maxPlayers: '2', color: [] },
+      { mode: { type: 'time', value: '2' }, theme: 'standard', maxPlayers: 2, color: RED },
+      { mode: { type: 'time', value: 1e9 }, theme: 'standard', maxPlayers: 2, color: RED },
+      { mode: { type: 'length', value: 10 }, theme: 'otra', maxPlayers: 2, color: RED },
+      { mode: { type: 'length', value: 10 }, theme: 'standard', maxPlayers: 99, color: RED },
+      JSON.parse('{"__proto__": {"a": 1}, "toString": 1, "code": {"trim": 1}, "nickname": ["x"]}')];
+    const events = ['auth:check', 'auth:login', 'lobby:list', 'lobby:create', 'lobby:join', 'lobby:leave',
+      'game:enter', 'game:ready', 'game:direction'];
+
+    for (const client of [guest, carla]) {
+      for (const event of events) {
+        for (const payload of junk) {
+          client.emit(event, payload);                    // sin callback
+          client.emit(event, payload, 'no es función');   // algo que no es callback
+          client.emit(event, payload, () => {});
+        }
+        client.emit(event);
+      }
+    }
+    for (const event of ['lobby:create', 'lobby:join', 'game:enter', 'auth:login']) {
+      for (const payload of junk) {
+        assert.equal((await request(carla, event, payload)).ok, false, `${event} ${JSON.stringify(payload)}`);
+      }
+    }
+
+    assert.deepEqual((await request(carla, 'lobby:list', {})).games, []);
+    assert.equal(server.deps.games.get(code).status, 'playing');
+    assert.equal((await nextEvent(ana, 'game:state')).code, code);
+  });
+
+  test('si alguien cierra la pestaña a mitad del juego, los demás terminan la partida', async () => {
+    await request(beto, 'lobby:join', { code, color: BLUE });
+    await play();
+    const game = server.deps.games.get(code);
+    beto.disconnect();
+    await waitFor(() => game.map.snakes.get('beto').waiting);
+
+    const over = nextEvent(ana, 'game:over', 3000);
+    game.map.snakes.get('ana').body = Array.from({ length: 5 }, (_, i) => ({ x: 10 + i, y: 10 }));
+    game.map.snakes.get('ana').resetMovement();
+    const result = await over;
+    assert.deepEqual(result.players.map((p) => p.nickname), ['ana', 'beto']);
+    assert.deepEqual(server.deps.repository.getGameStats(code), result);
+  });
+
   test('si alguien sale antes de entrar, los demás pueden empezar', async () => {
     await request(beto, 'lobby:join', { code, color: BLUE });
     await request(ana, 'game:enter', { code });

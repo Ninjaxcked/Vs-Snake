@@ -38,6 +38,8 @@ Toda respuesta es una de estas dos formas:
 | `GAME_ALREADY_STARTED` | La partida ya empezó. |
 | `COLOR_TAKEN` | Otro jugador de esa partida ya eligió ese color. |
 | `ALREADY_IN_GAME` | El jugador ya está en otra partida. |
+| `NOT_FOUND` | La ruta de la API no existe. |
+| `SERVER_ERROR` | Falló algo en el servidor. El detalle solo queda en su consola. |
 
 ### Reglas generales
 
@@ -248,7 +250,7 @@ entra, presiona **u**, se va o vuelve, y cuando empiezan la cuenta regresiva y l
       foodEaten: 0,
       poisonEaten: 0,
       collisions: 0,
-      stopped: false,          // true después de chocar, hasta que elija otra dirección
+      stopped: false,          // true después de chocar o desconectarse, hasta que elija una dirección
       frozenSecondsLeft: 0,    // > 0 mientras está congelado por veneno
       lastCollision: null      // o { type: 'wall' | 'self' | 'snake' | 'headOn', with: 'beto' | null, tick: 42 }
     }
@@ -259,7 +261,9 @@ entra, presiona **u**, se va o vuelve, y cuando empiezan la cuenta regresiva y l
 ```
 
 - Cada segmento lleva su propio `color`. En `standard` todos son del color del jugador. En `fruitMix`,
-  cada segmento nuevo toma el color de la comida que se comió.
+  cada segmento nuevo toma el color de la comida que se comió. Ese color queda justo detrás de la cabeza,
+  que conserva el color del jugador. Al perder segmentos se quitan los de la cola. En `standard`, la comida
+  lleva `color: null`.
 - Con `lastCollision` y `frozenSecondsLeft` se muestran los avisos de "chocaste" y "congelado".
 
 ### `game:over` — servidor → jugadores de la partida
@@ -293,7 +297,12 @@ Si un jugador sale (`lobby:leave`) o se desconecta después de que la partida de
 `players` con `connected: false` y queda libre para unirse a otra.
 Puede volver con `game:enter` si no está en otra. Si nadie queda conectado, la partida se elimina y no se guarda.
 Antes de empezar, los desconectados no cuentan para la tecla **u**.
-El detalle de qué pasa con su serpiente lo define B9 (`feature/robustez`) y se anota aquí.
+
+**Decisión (B9):** la serpiente de un jugador desconectado **se detiene** y sigue en el tablero, así que los
+demás pueden chocar con ella. No cuenta como choque ni pierde segmentos. Si el jugador vuelve, la mueve con
+una flecha (`stopped: true` y `lastCollision: null` mientras tanto). Al terminar, sus datos entran en el
+resultado con las mismas reglas que los demás: gana quien tenga el mayor largo. Quien se va durante la
+cuenta regresiva empieza con la serpiente detenida.
 
 ## 6. API REST
 

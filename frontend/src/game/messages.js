@@ -23,7 +23,7 @@ export function describeCollision(collision) {
 /**
  * Objetivo: obtener los avisos para el jugador durante la partida.
  * Entradas: player (jugador del GameState), tick (movimiento actual).
- * Salidas: arreglo de { kind: 'frozen' | 'collision', text }; vacío si no hay avisos.
+ * Salidas: arreglo de { kind: 'frozen' | 'collision' | 'paused', text }; vacío si no hay avisos.
  * Restricciones: usa solo datos que envía el servidor.
  */
 export function noticesFor(player, tick) {
@@ -35,6 +35,9 @@ export function noticesFor(player, tick) {
   if (collision && (player.stopped || tick - collision.tick < COLLISION_NOTICE_TICKS)) {
     const help = player.stopped ? ' Presiona una flecha para seguir.' : '';
     notices.push({ kind: 'collision', text: `¡Chocaste ${describeCollision(collision)}!${help}` });
+  } else if (player.stopped) {
+    // Detenida sin choque: el jugador se desconectó y volvió.
+    notices.push({ kind: 'paused', text: 'Tu serpiente está detenida. Presiona una flecha para seguir.' });
   }
   return notices;
 }
@@ -52,7 +55,7 @@ export function playerStatus(player, status) {
     return player.ready ? 'Listo' : 'Esperando';
   }
   if (player.frozenSecondsLeft > 0) return `Congelado ${player.frozenSecondsLeft} s`;
-  if (player.stopped) return 'Chocó';
+  if (player.stopped) return player.lastCollision ? 'Chocó' : 'En pausa';
   return null;
 }
 

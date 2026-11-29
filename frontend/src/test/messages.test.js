@@ -29,6 +29,13 @@ describe('avisos del jugador', () => {
     expect(noticesFor(crashed, 5 + COLLISION_NOTICE_TICKS)).toEqual([]);
   });
 
+  test('detenida sin choque (volvió de una desconexión) pide una flecha, sin decir que chocó', () => {
+    expect(noticesFor({ ...PLAYER, stopped: true }, 10)).toEqual([
+      { kind: 'paused', text: 'Tu serpiente está detenida. Presiona una flecha para seguir.' }
+    ]);
+    expect(playerStatus({ ...PLAYER, stopped: true }, 'playing')).toBe('En pausa');
+  });
+
   test('cada tipo de choque tiene su texto', () => {
     expect(describeCollision({ type: 'wall', with: null })).toBe('contra el borde');
     expect(describeCollision({ type: 'self', with: null })).toBe('contra tu propio cuerpo');
@@ -47,7 +54,8 @@ describe('estado de un jugador', () => {
   test('jugando muestra congelado, choque o desconexión', () => {
     expect(playerStatus(PLAYER, 'playing')).toBeNull();
     expect(playerStatus({ ...PLAYER, frozenSecondsLeft: 1 }, 'playing')).toBe('Congelado 1 s');
-    expect(playerStatus({ ...PLAYER, stopped: true }, 'playing')).toBe('Chocó');
+    const collision = { type: 'wall', with: null, tick: 3 };
+    expect(playerStatus({ ...PLAYER, stopped: true, lastCollision: collision }, 'playing')).toBe('Chocó');
     expect(playerStatus({ ...PLAYER, connected: false, stopped: true }, 'playing')).toBe('Desconectado');
   });
 });

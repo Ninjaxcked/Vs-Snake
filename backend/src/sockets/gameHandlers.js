@@ -11,14 +11,21 @@ const { safeAck, errorResponse, isPlainObject, INVALID } = require('./respond');
  * Entradas: nickname (quien presionó "Entrar" primero), code, deps { lobby, games }.
  * Salidas: null si se creó, o la respuesta de error.
  * Restricciones: solo un jugador de esa partida puede arrancarla, y debe estar completa.
+ *                Si no se puede crear, la partida sigue en el lobby y el servidor no se cae.
  */
 function startFromLobby(nickname, code, { lobby, games }) {
   if (lobby.roomCodeOf(nickname) !== code) {
     return errorResponse(ERROR_CODES.GAME_NOT_FOUND, 'La partida no existe, ya terminó o no estás en ella');
   }
-  const summary = lobby.start(code);
-  if (!summary) return errorResponse(ERROR_CODES.INVALID_DATA, 'La partida todavía no está completa');
-  games.create(summary);
+  const room = lobby.get(code);
+  if (!room.isFull()) return errorResponse(ERROR_CODES.INVALID_DATA, 'La partida todavía no está completa');
+  try {
+    games.create(room.toSummary());
+  } catch (error) {
+    console.error(`No se pudo crear la partida ${code}:`, error);
+    return errorResponse(ERROR_CODES.SERVER_ERROR, 'No se pudo crear la partida. Intenta de nuevo');
+  }
+  lobby.start(code);
   return null;
 }
 

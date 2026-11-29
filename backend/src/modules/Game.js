@@ -16,6 +16,9 @@
 const { EventEmitter } = require('events');
 const { GameMap } = require('./GameMap');
 
+/** Tematica en la que la comida es de colores y cada segmento nuevo toma el color de la comida. */
+const FRUIT_MIX_THEME = 'fruitMix';
+
 class Game extends EventEmitter {
 
     /**
@@ -51,7 +54,8 @@ class Game extends EventEmitter {
             foodPerPlayer: config.food.perPlayer,
             maxPoison: config.poison.maxOnBoard,
             collisionPenalty: config.snake.collisionPenalty,
-            poisonPenalty: config.poison.lengthPenalty
+            poisonPenalty: config.poison.lengthPenalty,
+            foodColors: theme === FRUIT_MIX_THEME ? config.fruitColors : []
         });
         this.players = new Map(); // nickname -> { nickname, color, connected, entered, ready }
         for (const { nickname, color } of players) {
@@ -137,8 +141,9 @@ class Game extends EventEmitter {
      * Objetivo: marcar que un jugador se fue o se desconecto.
      * Entradas: nickname.
      * Salidas: true si el jugador es de esta partida.
-     * Restricciones: su serpiente sigue en el tablero. Si la partida no ha empezado, deja de
-     *                contar para la cuenta regresiva, para no bloquear a los demas.
+     * Restricciones: su serpiente sigue en el tablero, pero detenida; si el jugador vuelve, la mueve
+     *                con una flecha. Si la partida no ha empezado, deja de contar para la cuenta
+     *                regresiva, para no bloquear a los demas.
      */
     disconnect(nickname) {
         const player = this.players.get(nickname);
@@ -147,6 +152,8 @@ class Game extends EventEmitter {
         if (this.status === 'waiting') {
             player.entered = false;
             player.ready = false;
+        } else if (this.status === 'playing') {
+            this.map.snakes.get(nickname).pause();
         }
         this.emit('change', this.toState());
         this.startCountdownIfReady();
@@ -199,11 +206,15 @@ class Game extends EventEmitter {
      * Entradas: ninguna.
      * Salidas: ninguna.
      * Restricciones: solo desde 'waiting' o 'countdown'; llamar stop() para detener el ciclo.
+     *                Las serpientes de los desconectados empiezan detenidas.
      */
     start() {
         if (this.status !== 'waiting' && this.status !== 'countdown') return;
         this.status = 'playing';
         this.dateStart = new Date().toISOString();
+        for (const player of this.players.values()) {
+            if (!player.connected) this.map.snakes.get(player.nickname).pause();
+        }
         this.nextTickAt = Date.now() + this.tickMs;
         this.emit('start', { startedAt: this.dateStart });
         this.emit('change', this.toState());
@@ -417,7 +428,7 @@ class Game extends EventEmitter {
         const info = [];
         for (const player of this.players.values()) {
             const snake = this.map.snakes.get(player.nickname);
-            const body = snake.body.map(({ x, y }) => ({ x, y, color: player.color }));
+            const body = snake.body.map(({ x, y }, i) => ({ x, y, color: snake.segmentColor(i) }));
 
             info.push({
                     nickname: player.nickname,
@@ -456,7 +467,7 @@ class Game extends EventEmitter {
             board: { width: this.map.columns, height: this.map.rows },
             timeLeftSeconds: this.timeLeftSeconds(),
             players: this.statePlayers(),
-            food: this.map.food.map(({ x, y }) => ({ x, y, color: null })),
+            food: this.map.food.map(({ x, y, color }) => ({ x, y, color: color ?? null })),
             poison: this.map.poison.map(({ x, y }) => ({ x, y }))
         };
     }
