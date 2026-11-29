@@ -7,6 +7,7 @@ import CreateGamePage from './pages/CreateGamePage.jsx';
 import JoinGamePage from './pages/JoinGamePage.jsx';
 import WaitingRoomPage from './pages/WaitingRoomPage.jsx';
 import PlaceholderPage from './pages/PlaceholderPage.jsx';
+import DevBoardPage from './pages/DevBoardPage.jsx';
 
 /**
  * Objetivo: definir las rutas del cliente Vs Snake.
@@ -25,6 +26,7 @@ export default function App() {
           <Route path="/unirse" element={<JoinGamePage />} />
           <Route path="/sala/:code" element={<WaitingRoomPage />} />
           <Route path="/ranking" element={<PlaceholderPage title="Ranking" />} />
+          {import.meta.env.DEV && <Route path="/dev/tablero/:code?" element={<DevBoardPage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>
@@ -34,3 +36,4 @@ export default function App() {
 
 /** Opciones de React Router v7 activadas desde ya (evitan avisos en consola). */
 export const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
+
