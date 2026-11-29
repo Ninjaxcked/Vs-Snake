@@ -4,7 +4,8 @@
     "corsOrigin": "*"
   },
   "database": {
-    "path": "data/vs-snake.sqlite"
+    "path": "data/vs-snake.sqlite",
+    "saveRetrySeconds": [2, 10, 30]
   },
   "lobby": {
     "gameExpirationSeconds": 180,

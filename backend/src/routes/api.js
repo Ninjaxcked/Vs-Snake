@@ -6,8 +6,25 @@ const { isValidGameCode } = require('../protocol/gameCode');
 const { ERROR_CODES } = require('../protocol/events');
 
 /**
+ * Objetivo: usar una función asíncrona como ruta de Express.
+ * Entradas: handler (función (req, res) que puede devolver una promesa).
+ * Salidas: función (req, res, next) para Express.
+ * Restricciones: Express 4 no atrapa los errores de las promesas; aquí pasan a handleError (app.js).
+ */
+function asyncRoute(handler) {
+  return async (req, res, next) => {
+    try {
+      await handler(req, res);
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/**
  * Objetivo: crear el router con los endpoints REST.
  * Entradas: options.repository (objeto con getRanking() y getGameStats(code)),
+ *           que pueden devolver el valor o una promesa,
  *           options.config (configuración cargada de config.json).
  * Salidas: express.Router listo para montarse en /api.
  * Restricciones: repository no puede ser nulo.
@@ -50,9 +67,9 @@ function createApiRouter({ repository, config }) {
    * Salidas: JSON con un arreglo de RankingEntry (más reciente primero).
    * Restricciones: ninguna.
    */
-  router.get('/ranking', (req, res) => {
-    res.json(repository.getRanking());
-  });
+  router.get('/ranking', asyncRoute(async (req, res) => {
+    res.json(await repository.getRanking());
+  }));
 
   /**
    * Objetivo: obtener las estadísticas de una partida terminada.
@@ -60,21 +77,21 @@ function createApiRouter({ repository, config }) {
    * Salidas: 200 con GameResult; 400 si el código no tiene formato válido; 404 si no existe.
    * Restricciones: el código se acepta en minúsculas y se convierte a mayúsculas.
    */
-  router.get('/games/:id/stats', (req, res) => {
+  router.get('/games/:id/stats', asyncRoute(async (req, res) => {
     const code = String(req.params.id).toUpperCase();
     if (!isValidGameCode(code)) {
       return res.status(400).json({
         error: { code: ERROR_CODES.INVALID_DATA, message: 'Código de partida inválido' }
       });
     }
-    const stats = repository.getGameStats(code);
+    const stats = await repository.getGameStats(code);
     if (!stats) {
       return res.status(404).json({
         error: { code: ERROR_CODES.GAME_NOT_FOUND, message: 'La partida no existe' }
       });
     }
     return res.json(stats);
-  });
+  }));
 
   return router;
 }

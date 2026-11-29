@@ -1,9 +1,15 @@
-const { test, describe, beforeEach, afterEach } = require('node:test');
+const { test, describe, before, beforeEach, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../src/app');
 const { InMemoryGameRepository } = require('../src/repositories/InMemoryGameRepository');
 const { GameRepository } = require('../src/repositories/GameRepository');
+const { PostgresGameRepository } = require('../src/repositories/PostgresGameRepository');
 const { startTestServer } = require('../test-utils/server');
+const { startTestPostgres } = require('../test-utils/postgres');
+
+let postgres;
+before(async () => { postgres = await startTestPostgres(); });
+after(() => postgres.close());
 
 /**
  * Objetivo: construir un GameResult de ejemplo para las pruebas.
@@ -28,10 +34,14 @@ function sampleResult(overrides = {}) {
   };
 }
 
-// Las mismas pruebas se corren con los dos repositorios, para asegurar que responden igual.
+// Las mismas pruebas se corren con todos los repositorios, para asegurar que responden igual.
 const REPOSITORIES = {
   InMemoryGameRepository: () => new InMemoryGameRepository(),
-  'GameRepository (SQLite)': () => new GameRepository(':memory:')
+  'GameRepository (SQLite)': () => new GameRepository(':memory:'),
+  'PostgresGameRepository (Supabase)': async () => {
+    await postgres.clear();
+    return new PostgresGameRepository(postgres.createPool());
+  }
 };
 
 for (const [name, createRepository] of Object.entries(REPOSITORIES)) describe(`API REST con ${name}`, () => {
@@ -39,13 +49,13 @@ for (const [name, createRepository] of Object.entries(REPOSITORIES)) describe(`A
   let server;
 
   beforeEach(async () => {
-    repository = createRepository();
+    repository = await createRepository();
     server = await startTestServer(createApp({ repository }));
   });
 
   afterEach(async () => {
     await server.close();
-    if (repository.close) repository.close();
+    if (repository.close) await repository.close();
   });
 
   test('GET /api/ranking sin partidas devuelve un arreglo vacío', async () => {
@@ -55,8 +65,8 @@ for (const [name, createRepository] of Object.entries(REPOSITORIES)) describe(`A
   });
 
   test('GET /api/ranking ordena de la más reciente a la más antigua', async () => {
-    repository.saveResult(sampleResult({ code: 'OLD111', endedAt: '2026-11-24T10:00:00.000Z' }));
-    repository.saveResult(sampleResult({ code: 'NEW222', endedAt: '2026-11-24T12:00:00.000Z' }));
+    await repository.saveResult(sampleResult({ code: 'OLD111', endedAt: '2026-11-24T10:00:00.000Z' }));
+    await repository.saveResult(sampleResult({ code: 'NEW222', endedAt: '2026-11-24T12:00:00.000Z' }));
     const body = await (await fetch(`${server.baseUrl}/api/ranking`)).json();
     assert.deepEqual(body.map((entry) => entry.code), ['NEW222', 'OLD111']);
     assert.deepEqual(body[0].winners, [{ nickname: 'ana', color: '#e53935', length: 9 }]);
@@ -65,14 +75,14 @@ for (const [name, createRepository] of Object.entries(REPOSITORIES)) describe(`A
   test('GET /api/ranking muestra a todos los ganadores en un empate', async () => {
     const result = sampleResult({ isDraw: true, winners: ['ana', 'beto'] });
     result.players[1].length = 9;
-    repository.saveResult(result);
+    await repository.saveResult(result);
     const [entry] = await (await fetch(`${server.baseUrl}/api/ranking`)).json();
     assert.equal(entry.isDraw, true);
     assert.deepEqual(entry.winners.map((w) => w.nickname), ['ana', 'beto']);
   });
 
   test('GET /api/games/:id/stats devuelve el resultado guardado', async () => {
-    repository.saveResult(sampleResult());
+    await repository.saveResult(sampleResult());
     const res = await fetch(`${server.baseUrl}/api/games/abc123/stats`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), sampleResult());
