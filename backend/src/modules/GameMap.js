@@ -644,3 +644,4 @@ class GameMap {
 }
 
 module.exports = { GameMap, COLLISION_TYPES };
+

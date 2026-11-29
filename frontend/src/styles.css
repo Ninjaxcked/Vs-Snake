@@ -422,3 +422,12 @@ button.game-item-selected:hover:not(:disabled) {
 .menu .hint {
   text-align: center;
 }
+
+.board-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1rem auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
