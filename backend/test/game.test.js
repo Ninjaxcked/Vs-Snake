@@ -25,7 +25,7 @@ function makeConfig(overrides = {}) {
 /**
  * Objetivo: crear una partida de prueba.
  * Entradas: options.players (cantidad), options.config (overrides de makeConfig), options.mode.
- * Salidas: Game en estado 'playing' sin iniciar el setInterval (se avanza con tick()).
+ * Salidas: Game en estado 'playing' sin iniciar el setInterval (se avanza con eventPerTick()).
  * Restricciones: ninguna.
  */
 function makeGame({ players = 2, config = {}, mode = { type: 'time', value: 2 } } = {}) {
@@ -83,7 +83,7 @@ describe('B2 · ciclo de juego', () => {
   test('las serpientes aparecen sin chocar en el primer movimiento', () => {
     for (let i = 0; i < 50; i += 1) {
       const game = makeGame({ players: 4, config: NO_POISON });
-      const events = game.tick();
+      const events = game.eventPerTick();
       assert.equal(events.filter((e) => e.type === 'collision').length, 0);
     }
   });
@@ -108,7 +108,7 @@ describe('B2 · ciclo de juego', () => {
     const game = makeGame({ config: NO_POISON });
     let received = null;
     game.on('tick', (events, state) => { received = state; });
-    game.tick();
+    game.eventPerTick();
     assert.equal(received.tick, 1);
     assert.equal(received.status, 'playing');
   });
@@ -119,7 +119,7 @@ describe('B2 · ciclo de juego', () => {
     place(game, 'p2', [{ x: 15, y: 15 }], 'left');
     game.map.food = [{ x: 6, y: 5 }, { x: 0, y: 20 }];
 
-    const events = game.tick();
+    const events = game.eventPerTick();
 
     assert.ok(events.some((e) => e.type === 'food' && e.snakeId === 'p1'));
     assert.equal(snake.getLength(), 3);
@@ -134,7 +134,7 @@ describe('B2 · ciclo de juego', () => {
       const keys = ['up', 'right', 'down', 'left'];
       for (let t = 0; t < 300; t += 1) {
         for (let p = 1; p <= players; p += 1) game.changeDirection(`p${p}`, keys[(t + p) % 4]);
-        game.tick();
+        game.eventPerTick();
         assert.equal(game.map.food.length, players * baseConfig.food.perPlayer);
       }
     }
@@ -146,7 +146,7 @@ describe('B2 · ciclo de juego', () => {
     assert.equal(game.changeDirection('p1', 'left'), false);
     assert.equal(game.changeDirection('p1', 'diagonal'), false);
     assert.equal(game.changeDirection('p1', 'up'), true);
-    game.tick();
+    game.eventPerTick();
     assert.deepEqual(game.map.snakes.get('p1').head, { x: 5, y: 4 });
 
     game.status = 'waiting';
@@ -259,8 +259,8 @@ describe('B3 · choques', () => {
     place(game, 'p2', [{ x: 3, y: 4 }, { x: 3, y: 5 }, { x: 3, y: 6 }], 'left');
     game.map.snakes.get('p2').resetMovement(); // p2 quieta: p1 choca contra ella
 
-    game.tick();
-    assert.deepEqual(game.collisionLog, [{ tick: 1, nickname: 'p1', type: 'snake', with: 'p2' }]);
+    game.eventPerTick();
+    assert.deepEqual(game.collisionPile, [{ tick: 1, nickname: 'p1', type: 'snake', with: 'p2' }]);
     const p1 = game.toState().players.find((p) => p.nickname === 'p1');
     assert.deepEqual(p1.lastCollision, { type: 'snake', with: 'p2', tick: 1 });
     assert.equal(p1.collisions, 1);
@@ -274,11 +274,11 @@ describe('B4 · veneno y contadores', () => {
     const game = makeGame({
       config: { snake: { movesPerSecond: 3 }, poison: { spawnIntervalSeconds: 5, relocateIntervalSeconds: 10000, maxOnBoard: 3 } }
     });
-    for (let t = 0; t < 14; t += 1) game.tick();
+    for (let t = 0; t < 14; t += 1) game.eventPerTick();
     assert.equal(game.map.poison.length, 0);
-    game.tick();
+    game.eventPerTick();
     assert.equal(game.map.poison.length, 1);
-    for (let t = 0; t < 15; t += 1) game.tick();
+    for (let t = 0; t < 15; t += 1) game.eventPerTick();
     assert.equal(game.map.poison.length, 2);
   });
 
@@ -290,7 +290,7 @@ describe('B4 · veneno y contadores', () => {
     const keys = ['up', 'right', 'down', 'left'];
     for (let t = 0; t < 600; t += 1) {
       for (let p = 1; p <= 3; p += 1) game.changeDirection(`p${p}`, keys[(t * p) % 4]);
-      game.tick();
+      game.eventPerTick();
       assert.ok(game.map.poison.length <= 3, `tick ${t}: ${game.map.poison.length} venenos`);
     }
     assert.equal(game.map.poison.length, 3);
@@ -301,9 +301,9 @@ describe('B4 · veneno y contadores', () => {
       config: { ...NO_FOOD, snake: { movesPerSecond: 3 }, poison: { spawnIntervalSeconds: 10000, relocateIntervalSeconds: 2, maxOnBoard: 3 } }
     });
     game.map.poison = [{ x: 0, y: 0 }, { x: 21, y: 21 }];
-    for (let t = 0; t < 5; t += 1) game.tick();
+    for (let t = 0; t < 5; t += 1) game.eventPerTick();
     assert.deepEqual(game.map.poison, [{ x: 0, y: 0 }, { x: 21, y: 21 }], 'antes de 2 s no se mueve');
-    game.tick(); // 6 ticks = 2 s
+    game.eventPerTick(); // 6 ticks = 2 s
     assert.equal(game.map.poison.length, 2);
     assert.notDeepEqual(game.map.poison, [{ x: 0, y: 0 }, { x: 21, y: 21 }]);
   });
@@ -318,7 +318,7 @@ describe('B4 · veneno y contadores', () => {
     game.map.snakes.get('p2').resetMovement();
     game.map.poison = [{ x: 6, y: 5 }];
 
-    const events = game.tick();
+    const events = game.eventPerTick();
     assert.ok(events.some((e) => e.type === 'poison' && e.snakeId === 'p1'));
     assert.equal(snake.getLength(), 2);
     assert.deepEqual(snake.head, { x: 6, y: 5 });
@@ -327,12 +327,12 @@ describe('B4 · veneno y contadores', () => {
 
     for (let t = 0; t < 5; t += 1) {
       assert.equal(game.changeDirection('p1', 'up'), false, 'congelada: ignora las flechas');
-      game.tick();
+      game.eventPerTick();
       assert.deepEqual(snake.head, { x: 6, y: 5 }, `tick ${t + 2}: sigue quieta`);
     }
     assert.equal(game.toState().players[0].frozenSecondsLeft, 1);
 
-    game.tick(); // pasaron los 2 s: se descongela y avanza en este tick
+    game.eventPerTick(); // pasaron los 2 s: se descongela y avanza en este tick
     assert.deepEqual(snake.head, { x: 7, y: 5 });
     assert.equal(game.toState().players[0].frozenSecondsLeft, 0);
     assert.equal(game.changeDirection('p1', 'up'), true);
@@ -346,9 +346,9 @@ describe('B4 · veneno y contadores', () => {
     game.map.food = [{ x: 3, y: 5 }, { x: 4, y: 5 }];
     game.map.poison = [{ x: 5, y: 5 }];
 
-    game.tick();
-    game.tick();
-    game.tick();
+    game.eventPerTick();
+    game.eventPerTick();
+    game.eventPerTick();
 
     const [p1, p2] = game.toState().players;
     assert.equal(p1.foodEaten, 2);

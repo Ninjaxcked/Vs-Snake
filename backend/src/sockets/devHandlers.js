@@ -2,7 +2,7 @@
  * RUTA SOLO PARA DESARROLLO (B6). A7 (feature/arranque-partida) elimina este archivo.
  *
  * Permite probar el tablero sin pasar por el lobby: crea una partida directamente y deja que
- * cualquier cliente la mire. No forma parte del protocolo de docs/protocolo.md (ver su sección 7).
+ * cualquier cliente la mire. No forma parte del protocolo de docs/protocolo.md.
  * No se registra cuando NODE_ENV es 'production' (ver sockets/index.js).
  */
 const { ERROR_CODES } = require('../protocol/events');

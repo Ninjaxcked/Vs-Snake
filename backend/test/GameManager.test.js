@@ -41,8 +41,8 @@ describe('GameManager', () => {
   test('cada tick envía game:state a la room con el código de la partida', () => {
     const game = manager.create({ code: 'ABC123', theme: 'standard', mode: { type: 'time', value: 2 }, players: PLAYERS });
     game.status = 'playing';
-    game.tick();
-    game.tick();
+    game.eventPerTick();
+    game.eventPerTick();
 
     const states = sent.filter((m) => m.event === 'game:state');
     assert.equal(states.length, 2);
@@ -63,7 +63,7 @@ describe('GameManager', () => {
     game.status = 'playing';
     game.map.snakes.get('ana').body = Array.from({ length: 5 }, (_, i) => ({ x: i, y: 0 }));
     game.map.snakes.get('ana').resetMovement();
-    game.tick();
+    game.eventPerTick();
 
     const over = sent.filter((m) => m.event === 'game:over');
     assert.equal(over.length, 1);
@@ -84,7 +84,7 @@ describe('GameManager', () => {
       game.status = 'playing';
       game.map.snakes.get('ana').body = Array.from({ length: 5 }, (_, i) => ({ x: i, y: 0 }));
       game.map.snakes.get('ana').resetMovement();
-      assert.doesNotThrow(() => game.tick());
+      assert.doesNotThrow(() => game.eventPerTick());
       assert.equal(log.filter((m) => m.event === 'game:over').length, 1);
     } finally {
       console.error = originalError;

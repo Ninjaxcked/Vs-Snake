@@ -1,8 +1,30 @@
-const { GameMap } = require('../modules/GameMap');
+/**
+ * Partida en juego: ciclo de movimiento, veneno, congelamiento, condicion de victoria
+ * y estado para los clientes.
+ *
+ * El tiempo del juego se cuenta en ticks enteros: un segundo son movesPerSecond ticks.
+ * Asi los intervalos del veneno y el congelamiento no dependen de la precision de setInterval
+ * ni de sumar decimales, y se pueden probar llamando eventPerTick() directamente.
+ *
+ * Eventos (EventEmitter):
+ *   'tick' (events, state)  despues de cada movimiento; events es lo que devolvio GameMap.update().
+ *   'over' (result)         una sola vez, cuando termina la partida; result es el GameResult.
+ */
 const { EventEmitter } = require('events');
+const { GameMap } = require('./GameMap');
 
 class Game extends EventEmitter {
 
+    /**
+     * Objetivo: crear una partida con sus serpientes, la comida inicial y el reloj del juego.
+     * Entradas: options {
+     *             code (codigo de la partida), theme, mode ({ type: 'time' | 'length', value }),
+     *             players ([{ nickname, color }]), config (config.json)
+     *           }.
+     * Salidas: instancia de Game en estado 'waiting'.
+     * Restricciones: al menos 1 jugador; el tablero mide cellsPerPlayer · n por lado.
+     *                Lanza error si no hay lugar para alguna serpiente.
+     */
     constructor({ code, theme, mode, players, config }) {
         super();
         if (!Array.isArray(players) || players.length === 0) {
@@ -43,6 +65,12 @@ class Game extends EventEmitter {
         this.map.addFood();
     }
 
+    /**
+     * Objetivo: convertir segundos del juego a ticks.
+     * Entradas: seconds (numero >= 0).
+     * Salidas: entero >= 0 (redondeado al tick mas cercano).
+     * Restricciones: ninguna.
+     */
     secondsToTicks(seconds) {
         return Math.max(0, Math.round(seconds * this.movesPerSecond));
     }
@@ -63,13 +91,19 @@ class Game extends EventEmitter {
      * Objetivo: segundos que le faltan a la partida en modo 'time'.
      * Entradas: ninguna.
      * Salidas: entero >= 0, o null en modo 'length'.
-     * Restricciones: terminar la partida al llegar a 0 es parte de la condicion de victoria.
+     * Restricciones: al llegar a 0 la partida termina (ver isOver()).
      */
     timeLeftSeconds() {
         if (this.mode.type !== 'time') return null;
         return Math.max(0, Math.ceil(this.mode.value * 60 - this.tickCount / this.movesPerSecond));
     }
 
+    /**
+     * Objetivo: empezar a mover las serpientes movesPerSecond veces por segundo.
+     * Entradas: ninguna.
+     * Salidas: ninguna.
+     * Restricciones: solo desde 'waiting' o 'countdown'; llamar stop() para detener el ciclo.
+     */
     start() {
         if (this.status !== 'waiting' && this.status !== 'countdown') return;
         this.status = 'playing';
@@ -77,17 +111,38 @@ class Game extends EventEmitter {
         this.timer = setInterval(() => this.eventPerTick(), this.tickMs);
     }
 
+    /**
+     * Objetivo: detener el ciclo del juego.
+     * Entradas: ninguna.
+     * Salidas: ninguna.
+     * Restricciones: la partida queda en 'finished' y ya no acepta movimientos. No calcula el resultado
+     *                (eso lo hace finish()).
+     */
     stop() {
         clearInterval(this.timer);
         this.timer = null;
         this.status = 'finished';
     }
 
+    /**
+     * Objetivo: recibir el cambio de direccion de un jugador (game:direction).
+     * Entradas: nickname, key ('up' | 'down' | 'left' | 'right').
+     * Salidas: true si se acepto.
+     * Restricciones: se ignora si la partida no esta en 'playing', si la direccion no es valida,
+     *                si es un giro de 180° (con largo > 1) o si la serpiente esta congelada.
+     */
     changeDirection(nickname, key) {
-        if (this.status == 'playing') return false;
+        if (this.status !== 'playing') return false;
         return this.map.identifyKey(nickname, key);
     }
 
+    /**
+     * Objetivo: avanzar un movimiento del juego.
+     * Entradas: ninguna.
+     * Salidas: arreglo de eventos del movimiento (ver GameMap.update()).
+     * Restricciones: solo en 'playing'. Orden: descongelar, mover (choques, comida, veneno), congelar a
+     *                quien comio veneno, hacer aparecer o mover veneno y revisar si la partida termino.
+     */
     eventPerTick() {
         if (this.status !== 'playing') return [];
         this.tickCount += 1;
@@ -132,8 +187,15 @@ class Game extends EventEmitter {
         return events;
     }
 
+    /**
+     * Objetivo: revisar si ya se cumplio la condicion para terminar la partida.
+     * Entradas: ninguna.
+     * Salidas: true si se acabo el tiempo (modo 'time') o si alguna serpiente llego al largo
+     *          objetivo (modo 'length').
+     * Restricciones: no cambia el estado de la partida.
+     */
     isOver() {
-        if (this.mode.type == 'time') return this.timeLeftSeconds() === 0;
+        if (this.mode.type === 'time') return this.timeLeftSeconds() === 0;
 
         if (this.mode.type === 'length') {
             for (const snake of this.map.snakes.values()) {
@@ -147,6 +209,12 @@ class Game extends EventEmitter {
         return false;
     }
 
+    /**
+     * Objetivo: terminar la partida y calcular su resultado.
+     * Entradas: ninguna.
+     * Salidas: GameResult.
+     * Restricciones: si la partida ya habia terminado, devuelve el mismo resultado.
+     */
     finish() {
         if (this.result) return this.result;
         this.stop();
@@ -155,6 +223,13 @@ class Game extends EventEmitter {
         return this.result;
     }
 
+    /**
+     * Objetivo: reunir las estadisticas finales de cada jugador.
+     * Entradas: ninguna.
+     * Salidas: arreglo de { nickname, color, length, foodEaten, poisonEaten, collisions },
+     *          ordenado por largo de mayor a menor (en empate, por nickname).
+     * Restricciones: ninguna.
+     */
     infoPlayers() {
         const info = [];
         for (const player of this.players.values()) {
@@ -169,10 +244,20 @@ class Game extends EventEmitter {
             });
         }
 
-        info.sort((snake, other) => other.length - snake.length);
+        // Con el mismo largo se ordena por nickname, igual que en la base de datos.
+        info.sort((snake, other) => other.length - snake.length
+            || (snake.nickname < other.nickname ? -1 : 1));
         return info;
     }
 
+    /**
+     * Objetivo: armar el resultado que se envia en game:over y se guarda en la base de datos.
+     * Entradas: ninguna.
+     * Salidas: objeto GameResult (ver docs/protocolo.md).
+     * Restricciones: los jugadores con el mismo largo comparten posicion. Ganan todos los de la
+     *                posicion 1; si son varios, es empate. Los nombres de los campos son los del
+     *                protocolo: los usan GameRepository y el cliente.
+     */
     toResults() {
         let position = 0;
         let len = null;
@@ -186,22 +271,31 @@ class Game extends EventEmitter {
                 len = player.length;
             }
 
-            tier.push({position, ...player});
+            tier.push({ position, ...player });
         }
 
-        const players = tier.filter((player) => player.position === 1);
-        const winners = players.map((player) => player.nickname);
+        const winners = tier
+            .filter((player) => player.position === 1)
+            .map((player) => player.nickname);
 
         return {
             code: this.code,
             theme: this.theme,
-            mode: {...this.mode},
-            dateStart: this.dateStart,
-            dateEnding: this.dateEnding ?? null,
-            isDraw: winners.length > 1, winners, tier,
+            mode: { ...this.mode },
+            isDraw: winners.length > 1,
+            winners,
+            players: tier,
+            startedAt: this.dateStart,
+            endedAt: this.dateEnding
         };
     }
 
+    /**
+     * Objetivo: armar la lista de jugadores del GameState.
+     * Entradas: ninguna.
+     * Salidas: arreglo con los datos, el cuerpo y las estadisticas de cada jugador.
+     * Restricciones: ninguna.
+     */
     statePlayers() {
         const info = [];
         for (const player of this.players.values()) {
@@ -229,6 +323,12 @@ class Game extends EventEmitter {
         return info;
     }
 
+    /**
+     * Objetivo: armar el estado que se envia a los clientes en game:state.
+     * Entradas: ninguna.
+     * Salidas: objeto GameState (ver docs/protocolo.md).
+     * Restricciones: ninguna.
+     */
     toState() {
         return {
             code: this.code,

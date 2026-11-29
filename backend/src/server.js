@@ -20,15 +20,16 @@ const io = new Server(httpServer, {
   cors: { origin: config.server.corsOrigin }
 });
 
-setupSockets(io, { repository });
+const { games } = setupSockets(io, { repository });
 
 /**
- * Objetivo: apagar el servidor cerrando la base de datos de forma ordenada.
+ * Objetivo: apagar el servidor deteniendo las partidas y cerrando la base de datos.
  * Entradas: ninguna.
  * Salidas: ninguna (termina el proceso).
  * Restricciones: se llama con Ctrl+C (SIGINT) o cuando el hosting detiene el proceso (SIGTERM).
  */
 function shutdown() {
+  games.dispose();
   io.close();
   repository.close();
   process.exit(0);
