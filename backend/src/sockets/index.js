@@ -7,7 +7,7 @@ const { Lobby } = require('../lobby/Lobby');
 const { InMemoryGameRepository } = require('../repositories/InMemoryGameRepository');
 const { GameManager } = require('../games/GameManager');
 const { registerAuthHandlers } = require('./authHandlers');
-const { registerDevHandlers } = require('./devHandlers');
+const { registerGameHandlers, handleGameDisconnect } = require('./gameHandlers');
 const {
   AUTHENTICATED_ROOM,
   broadcastLobbyChanges,
@@ -22,9 +22,7 @@ const {
  *           options.registry (opcional; PlayerRegistry compartido),
  *           options.lobby (opcional; Lobby compartido),
  *           options.repository (opcional; donde se guardan los resultados al terminar cada partida),
- *           options.games (opcional; GameManager con las partidas en juego),
- *           options.devRoutes (opcional; activa los eventos dev:* de B6, por defecto solo si
- *           NODE_ENV no es 'production').
+ *           options.games (opcional; GameManager con las partidas en juego).
  * Salidas: objeto { registry, lobby, repository, games } con las dependencias usadas.
  * Restricciones: llamar una sola vez por servidor.
  */
@@ -33,8 +31,7 @@ function setupSockets(io, {
   registry = new PlayerRegistry(),
   lobby = new Lobby({ config }),
   repository = new InMemoryGameRepository(),
-  games = new GameManager({ io, config, repository }),
-  devRoutes = process.env.NODE_ENV !== 'production'
+  games = new GameManager({ io, config, repository })
 } = {}) {
   broadcastLobbyChanges(io, lobby);
 
@@ -42,11 +39,12 @@ function setupSockets(io, {
     registerAuthHandlers(socket, registry, {
       onLogin: () => socket.join(AUTHENTICATED_ROOM)
     });
-    registerLobbyHandlers(socket, lobby);
-    if (devRoutes) registerDevHandlers(socket, { games, lobby, config });
+    registerLobbyHandlers(socket, { lobby, games });
+    registerGameHandlers(socket, { lobby, games });
 
     socket.on('disconnect', () => {
       handleLobbyDisconnect(socket, lobby);
+      handleGameDisconnect(socket, games);
       registry.unregister(socket.id);
     });
   });

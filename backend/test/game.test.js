@@ -25,7 +25,7 @@ function makeConfig(overrides = {}) {
 /**
  * Objetivo: crear una partida de prueba.
  * Entradas: options.players (cantidad), options.config (overrides de makeConfig), options.mode.
- * Salidas: Game en estado 'playing' sin iniciar el setInterval (se avanza con eventPerTick()).
+ * Salidas: Game en estado 'playing' sin iniciar el temporizador (se avanza con eventPerTick()).
  * Restricciones: ninguna.
  */
 function makeGame({ players = 2, config = {}, mode = { type: 'time', value: 2 } } = {}) {
@@ -69,6 +69,16 @@ function emptyMap(size = 10) {
   });
 }
 
+/**
+ * Objetivo: avanzar el reloj simulado poco a poco, como pasa en la realidad.
+ * Entradas: ms (total), step (milisegundos de cada avance).
+ * Salidas: ninguna.
+ * Restricciones: requiere mock.timers activado.
+ */
+function advance(ms, step = 1) {
+  for (let t = 0; t < ms; t += step) mock.timers.tick(step);
+}
+
 const NO_POISON = { poison: { spawnIntervalSeconds: 10000, relocateIntervalSeconds: 10000 } };
 const NO_FOOD = { food: { perPlayer: 0 } };
 
@@ -89,19 +99,41 @@ describe('B2 · ciclo de juego', () => {
   });
 
   test('start() avanza movesPerSecond veces por segundo', () => {
-    mock.timers.enable({ apis: ['setInterval'] });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const game = makeGame({ config: { ...NO_POISON, snake: { movesPerSecond: 3 } } });
     game.status = 'waiting';
     game.start();
     assert.equal(game.status, 'playing');
-    mock.timers.tick(1000);
+    advance(1001);
     assert.equal(game.tickCount, 3);
-    mock.timers.tick(2000);
+    advance(2000);
     assert.equal(game.tickCount, 9);
     game.stop();
-    mock.timers.tick(1000);
+    advance(1000);
     assert.equal(game.tickCount, 9);
     assert.equal(game.status, 'finished');
+  });
+
+  test('los atrasos del temporizador no se acumulan', () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const game = makeGame({ config: { ...NO_POISON, snake: { movesPerSecond: 3 } } });
+    game.status = 'waiting';
+    game.start();
+    advance(60020, 16); // como en Windows: el temporizador solo revisa cada 16 ms
+    assert.equal(game.tickCount, 180);
+    game.stop();
+  });
+
+  test('si el servidor se detiene un rato, no hace todos los movimientos de golpe', () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const game = makeGame({ config: { ...NO_POISON, snake: { movesPerSecond: 3 } } });
+    game.status = 'waiting';
+    game.start();
+    mock.timers.setTime(60000);
+    const before = game.tickCount;
+    advance(1001);
+    assert.ok(game.tickCount - before <= 5, `hizo ${game.tickCount - before} movimientos`);
+    game.stop();
   });
 
   test('cada tick emite el evento y el estado', () => {
