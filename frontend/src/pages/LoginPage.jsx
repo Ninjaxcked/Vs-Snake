@@ -4,6 +4,7 @@ import { useSession } from '../session/SessionContext.jsx';
 import { isValidNickname } from '../session/nickname.js';
 import { ERROR_CODES } from '../protocol/events.js';
 import useDebouncedValue from '../hooks/useDebouncedValue.js';
+import ConnectingMessage from '../components/ConnectingMessage.jsx';
 
 /** Espera entre teclas antes de preguntar al servidor (ms). */
 export const CHECK_DELAY_MS = 300;
@@ -108,7 +109,7 @@ export default function LoginPage() {
           {submitting ? 'Entrando…' : 'Entrar'}
         </button>
         {submitError && <p className="hint hint-error" role="alert">{submitError}</p>}
-        {!connected && <p className="hint hint-error">Conectando con el servidor…</p>}
+        {!connected && <ConnectingMessage className="hint" />}
       </form>
     </main>
   );

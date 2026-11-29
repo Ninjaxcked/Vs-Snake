@@ -32,6 +32,23 @@ describe('errores de la API', () => {
     assert.equal(console.error.mock.callCount(), 1);
   });
 
+  test('si falla una consulta asíncrona (base en la nube), también responde 500 y no se cae', async () => {
+    const repository = {
+      getRanking: async () => { throw new Error('fallo secreto'); },
+      getGameStats: async () => { throw new Error('fallo secreto'); }
+    };
+    const remote = await startTestServer(createApp({ repository }));
+    try {
+      for (const route of ['/api/ranking', '/api/games/ABC123/stats', '/api/ranking']) {
+        const res = await fetch(remote.baseUrl + route);
+        assert.equal(res.status, 500);
+        assert.equal((await res.json()).error.code, 'SERVER_ERROR');
+      }
+    } finally {
+      await remote.close();
+    }
+  });
+
   test('una ruta que no existe responde 404', async () => {
     const res = await fetch(`${server.baseUrl}/api/nada`);
     assert.equal(res.status, 404);

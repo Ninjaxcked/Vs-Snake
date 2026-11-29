@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import ConnectingMessage from '../components/ConnectingMessage.jsx';
 import { useSession } from './SessionContext.jsx';
 
 /**
@@ -13,7 +14,7 @@ export default function RequireSession() {
   const location = useLocation();
 
   if (restoring) {
-    return <p className="status">Conectando…</p>;
+    return <ConnectingMessage className="status connecting" />;
   }
   if (!nickname) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;

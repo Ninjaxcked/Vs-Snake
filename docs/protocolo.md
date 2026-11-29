@@ -351,13 +351,21 @@ Contiene los parámetros que el cliente necesita para sus formularios:
 
 ### Almacenamiento
 
-Los resultados se guardan en SQLite con la clase `GameRepository` (`better-sqlite3`), así que no se
-pierden al reiniciar el servidor. Tiene tres métodos: `saveResult(result)`, `getRanking()` y
-`getGameStats(code)`.
+Los resultados se guardan en una base de datos, así que no se pierden al reiniciar el servidor:
 
-- El archivo es `backend/data/vs-snake.sqlite` (`config.database.path`); se puede cambiar con la
+- **Publicado:** PostgreSQL en Supabase, con la clase `PostgresGameRepository` (`pg`). Se usa si existe la
+  variable de entorno `DATABASE_URL`. Las tablas se crean con `backend/db/supabase.sql`. Solo el servidor
+  se conecta a la base; el cliente usa la API REST.
+- **Local:** SQLite, con la clase `GameRepository` (`better-sqlite3`). Crea sus tablas sola.
+
+Las dos tienen los mismos métodos: `saveResult(result)`, `getRanking()` y `getGameStats(code)`. Los de
+PostgreSQL devuelven promesas, así que el servidor siempre usa `await`.
+
+- En SQLite, el archivo es `backend/data/vs-snake.sqlite` (`config.database.path`); se puede cambiar con la
   variable de entorno `DB_PATH`. La carpeta se crea sola y no se sube al repositorio.
 - Tablas: `games` (una fila por partida) y `game_players` (una fila por jugador de cada partida, con
   `position`, `color`, `length`, `food_eaten`, `poison_eaten`, `collisions` e `is_winner`).
 - Guardar una partida es una transacción: se guardan la partida y todos sus jugadores, o nada.
+- Si falla el guardado, se reintenta después de los segundos de `config.database.saveRetrySeconds`. La
+  partida termina igual para los jugadores. Si fallan todos los intentos, ese resultado se pierde.
 - `InMemoryGameRepository` tiene los mismos métodos y se usa solo en las pruebas.
