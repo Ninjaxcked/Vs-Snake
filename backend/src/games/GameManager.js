@@ -1,10 +1,12 @@
 /**
  * Registro de las partidas en juego y puente entre cada Game y Socket.IO.
  *
- * Game no conoce sockets ni la base de datos: solo emite 'tick' y 'over'.
+ * Game no conoce sockets ni la base de datos: solo emite eventos.
  * GameManager escucha esos eventos y los reparte a la room de la partida (cuyo nombre es el
  * código de la partida, la misma room a la que los jugadores entraron en el lobby):
- *   Game 'tick' → io.to(code).emit('game:state', GameState)
+ *   Game 'change' y 'tick' → io.to(code).emit('game:state', GameState)
+ *   Game 'countdown' → io.to(code).emit('game:countdown', { secondsLeft })
+ *   Game 'start' → io.to(code).emit('game:start', { startedAt })
  *   Game 'over' → repository.saveResult(GameResult) y io.to(code).emit('game:over', GameResult)
  */
 const { Game } = require('../modules/Game');
@@ -23,7 +25,8 @@ class GameManager {
     this.io = io;
     this.config = config;
     this.repository = repository;
-    this.games = new Map(); // code -> Game
+    this.games = new Map();        // code -> Game
+    this.gameOfPlayer = new Map(); // nickname -> code
   }
 
   /**
@@ -34,6 +37,69 @@ class GameManager {
    */
   get(code) {
     return this.games.get(code) ?? null;
+  }
+
+  /**
+   * Objetivo: obtener el código de la partida en juego de un jugador.
+   * Entradas: nickname (string).
+   * Salidas: código o null si no está en ninguna.
+   * Restricciones: ninguna.
+   */
+  codeOf(nickname) {
+    return this.gameOfPlayer.get(nickname) ?? null;
+  }
+
+  /**
+   * Objetivo: obtener la partida en juego de un jugador.
+   * Entradas: nickname (string).
+   * Salidas: Game o null si no está en ninguna.
+   * Restricciones: ninguna.
+   */
+  gameOf(nickname) {
+    return this.get(this.codeOf(nickname));
+  }
+
+  /**
+   * Objetivo: marcar que un jugador entró al tablero, o que volvió después de desconectarse.
+   * Entradas: code (string), nickname (string).
+   * Salidas: true si el jugador pertenece a esa partida.
+   * Restricciones: quien llama verifica antes que el jugador no esté en otra partida.
+   */
+  enter(code, nickname) {
+    const game = this.get(code);
+    if (!game || !game.enter(nickname)) return false;
+    this.gameOfPlayer.set(nickname, code);
+    return true;
+  }
+
+  /**
+   * Objetivo: sacar a un jugador de su partida en juego (porque salió o se desconectó).
+   * Entradas: nickname (string).
+   * Salidas: código de la partida que dejó, o null si no estaba en ninguna.
+   * Restricciones: la partida sigue con los demás; si no queda nadie conectado se elimina
+   *                sin guardar resultado.
+   */
+  leave(nickname) {
+    const code = this.codeOf(nickname);
+    if (!code) return null;
+    this.gameOfPlayer.delete(nickname);
+    const game = this.get(code);
+    game.disconnect(nickname);
+    if (!game.hasConnectedPlayers()) this.remove(code);
+    return code;
+  }
+
+  /**
+   * Objetivo: quitar una partida del registro y liberar a sus jugadores.
+   * Entradas: code (string).
+   * Salidas: ninguna.
+   * Restricciones: no detiene el Game (ver remove()).
+   */
+  forget(code) {
+    this.games.delete(code);
+    for (const [nickname, playerCode] of this.gameOfPlayer) {
+      if (playerCode === code) this.gameOfPlayer.delete(nickname);
+    }
   }
 
   /**
@@ -57,17 +123,30 @@ class GameManager {
     if (this.games.has(code)) throw new Error(`Ya existe una partida con el código ${code}`);
     const game = new Game({ code, theme, mode, players, config: this.config });
 
+    game.on('change', (state) => {
+      this.io.to(code).emit(EVENTS.GAME_STATE, state);
+    });
+
+    game.on('countdown', (secondsLeft) => {
+      this.io.to(code).emit(EVENTS.GAME_COUNTDOWN, { secondsLeft });
+    });
+
+    game.on('start', ({ startedAt }) => {
+      this.io.to(code).emit(EVENTS.GAME_START, { startedAt });
+    });
+
     game.on('tick', (events, state) => {
       this.io.to(code).emit(EVENTS.GAME_STATE, state);
     });
 
     game.on('over', (result) => {
       this.io.to(code).emit(EVENTS.GAME_OVER, result);
-      this.games.delete(code);
+      this.forget(code);
       this.save(result);
     });
 
     this.games.set(code, game);
+    players.forEach(({ nickname }) => this.gameOfPlayer.set(nickname, code));
     return game;
   }
 
@@ -96,7 +175,7 @@ class GameManager {
     if (!game) return false;
     game.stop();
     game.removeAllListeners();
-    this.games.delete(code);
+    this.forget(code);
     return true;
   }
 

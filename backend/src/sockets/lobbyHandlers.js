@@ -30,11 +30,12 @@ function broadcastLobbyChanges(io, lobby) {
 
 /**
  * Objetivo: registrar los eventos lobby:* de un socket.
- * Entradas: socket (socket de Socket.IO), lobby (Lobby compartido).
+ * Entradas: socket (socket de Socket.IO),
+ *           deps { lobby (Lobby compartido), games (GameManager con las partidas en juego) }.
  * Salidas: ninguna.
  * Restricciones: todos los eventos requieren haber hecho auth:login (socket.data.nickname).
  */
-function registerLobbyHandlers(socket, lobby) {
+function registerLobbyHandlers(socket, { lobby, games }) {
   /**
    * Objetivo: envolver un manejador para validar el payload y exigir sesión.
    * Entradas: handler (función (nickname, payload, reply)).
@@ -46,6 +47,19 @@ function registerLobbyHandlers(socket, lobby) {
     const { nickname } = socket.data;
     if (!nickname) return reply(errorResponse(ERROR_CODES.NOT_LOGGED_IN, 'Primero elige un nickname'));
     if (!isPlainObject(payload)) return reply(INVALID);
+    return handler(nickname, payload, reply);
+  };
+
+  /**
+   * Objetivo: envolver un manejador que no se puede usar mientras se está jugando.
+   * Entradas: handler (función (nickname, payload, reply)).
+   * Salidas: función (nickname, payload, reply) para withSession.
+   * Restricciones: responde ALREADY_IN_GAME sin llamar al handler.
+   */
+  const notPlaying = (handler) => (nickname, payload, reply) => {
+    if (games.codeOf(nickname)) {
+      return reply(errorResponse(ERROR_CODES.ALREADY_IN_GAME, 'Ya estás en una partida'));
+    }
     return handler(nickname, payload, reply);
   };
 
@@ -65,12 +79,12 @@ function registerLobbyHandlers(socket, lobby) {
    * Salidas: ack({ ok: true, game }) o error.
    * Restricciones: requiere sesión; el socket entra a la room de la partida.
    */
-  socket.on(EVENTS.LOBBY_CREATE, withSession((nickname, payload, reply) => {
+  socket.on(EVENTS.LOBBY_CREATE, withSession(notPlaying((nickname, payload, reply) => {
     const result = lobby.create(nickname, payload);
     if (!result.ok) return reply(errorResponse(result.code, result.message));
     socket.join(result.game.code);
     return reply({ ok: true, game: result.game });
-  }));
+  })));
 
   /**
    * Objetivo: unir al jugador a una partida en espera con un color.
@@ -78,27 +92,29 @@ function registerLobbyHandlers(socket, lobby) {
    * Salidas: ack({ ok: true, game }) o error.
    * Restricciones: requiere sesión; el socket entra a la room de la partida.
    */
-  socket.on(EVENTS.LOBBY_JOIN, withSession((nickname, payload, reply) => {
+  socket.on(EVENTS.LOBBY_JOIN, withSession(notPlaying((nickname, payload, reply) => {
     const result = lobby.join(nickname, payload);
     if (!result.ok) return reply(errorResponse(result.code, result.message));
     socket.join(result.game.code);
     return reply({ ok: true, game: result.game });
-  }));
+  })));
 
   /**
-   * Objetivo: sacar al jugador de su partida en espera.
+   * Objetivo: sacar al jugador de su partida, en espera o en juego.
    * Entradas: payload { code }, ack.
    * Salidas: ack({ ok: true }) o error GAME_NOT_FOUND.
    * Restricciones: requiere sesión; code debe ser la partida donde está el jugador.
    */
   socket.on(EVENTS.LOBBY_LEAVE, withSession((nickname, payload, reply) => {
-    const current = lobby.roomCodeOf(nickname);
+    const waiting = lobby.roomCodeOf(nickname);
+    const current = waiting ?? games.codeOf(nickname);
     const code = typeof payload.code === 'string' ? payload.code.trim().toUpperCase() : null;
     if (!current || (code && code !== current)) {
       return reply(errorResponse(ERROR_CODES.GAME_NOT_FOUND, 'No estás en esa partida'));
     }
     socket.leave(current);
-    lobby.leave(nickname);
+    if (waiting) lobby.leave(nickname);
+    else games.leave(nickname);
     return reply({ ok: true });
   }));
 }

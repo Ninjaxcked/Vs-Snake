@@ -3,10 +3,13 @@
  * y estado para los clientes.
  *
  * El tiempo del juego se cuenta en ticks enteros: un segundo son movesPerSecond ticks.
- * Asi los intervalos del veneno y el congelamiento no dependen de la precision de setInterval
+ * Asi los intervalos del veneno y el congelamiento no dependen de la precision del temporizador
  * ni de sumar decimales, y se pueden probar llamando eventPerTick() directamente.
  *
  * Eventos (EventEmitter):
+ *   'change' (state)        cambio algo fuera de un movimiento (alguien entro, esta listo, se fue...).
+ *   'countdown' (seconds)   cada segundo de la cuenta regresiva: 3, 2, 1.
+ *   'start' ({ startedAt }) la partida empezo.
  *   'tick' (events, state)  despues de cada movimiento; events es lo que devolvio GameMap.update().
  *   'over' (result)         una sola vez, cuando termina la partida; result es el GameResult.
  */
@@ -39,6 +42,7 @@ class Game extends EventEmitter {
         this.movesPerSecond = config.snake.movesPerSecond;
         this.tickMs = 1000 / this.movesPerSecond;
         this.timer = null;
+        this.nextTickAt = 0;
         this.dateStart = null;
         this.dateEnding = null;
         this.result = null; // GameResult; se llena al terminar (ver finish())
@@ -99,6 +103,98 @@ class Game extends EventEmitter {
     }
 
     /**
+     * Objetivo: marcar que un jugador entro al tablero (game:enter).
+     * Entradas: nickname.
+     * Salidas: true si el jugador es de esta partida.
+     * Restricciones: se puede repetir; sirve tambien para volver despues de desconectarse.
+     */
+    enter(nickname) {
+        const player = this.players.get(nickname);
+        if (!player) return false;
+        player.connected = true;
+        player.entered = true;
+        this.emit('change', this.toState());
+        return true;
+    }
+
+    /**
+     * Objetivo: marcar que un jugador esta listo (presiono la tecla u).
+     * Entradas: nickname.
+     * Salidas: true si se acepto.
+     * Restricciones: solo en 'waiting', despues de entrar y una vez por jugador.
+     *                Si ya estan listos todos, empieza la cuenta regresiva.
+     */
+    setReady(nickname) {
+        const player = this.players.get(nickname);
+        if (this.status !== 'waiting' || !player || !player.entered || player.ready) return false;
+        player.ready = true;
+        this.emit('change', this.toState());
+        this.startCountdownIfReady();
+        return true;
+    }
+
+    /**
+     * Objetivo: marcar que un jugador se fue o se desconecto.
+     * Entradas: nickname.
+     * Salidas: true si el jugador es de esta partida.
+     * Restricciones: su serpiente sigue en el tablero. Si la partida no ha empezado, deja de
+     *                contar para la cuenta regresiva, para no bloquear a los demas.
+     */
+    disconnect(nickname) {
+        const player = this.players.get(nickname);
+        if (!player) return false;
+        player.connected = false;
+        if (this.status === 'waiting') {
+            player.entered = false;
+            player.ready = false;
+        }
+        this.emit('change', this.toState());
+        this.startCountdownIfReady();
+        return true;
+    }
+
+    /**
+     * Objetivo: saber si queda algun jugador conectado.
+     * Entradas: ninguna.
+     * Salidas: true si hay al menos uno.
+     * Restricciones: ninguna.
+     */
+    hasConnectedPlayers() {
+        return [...this.players.values()].some((player) => player.connected);
+    }
+
+    /**
+     * Objetivo: empezar la cuenta regresiva si todos los jugadores conectados estan listos.
+     * Entradas: ninguna.
+     * Salidas: ninguna.
+     * Restricciones: solo en 'waiting' y con al menos un jugador conectado.
+     */
+    startCountdownIfReady() {
+        if (this.status !== 'waiting' || !this.hasConnectedPlayers()) return;
+        const everyoneReady = [...this.players.values()].every((player) => !player.connected || player.ready);
+        if (!everyoneReady) return;
+        this.status = 'countdown';
+        this.emit('change', this.toState());
+        this.countdown(this.config.lobby.startCountdownSeconds);
+    }
+
+    /**
+     * Objetivo: avisar cada segundo de la cuenta regresiva y empezar la partida al terminar.
+     * Entradas: secondsLeft (segundos que faltan).
+     * Salidas: ninguna.
+     * Restricciones: solo en 'countdown'; stop() la cancela.
+     */
+    countdown(secondsLeft) {
+        if (this.status !== 'countdown') return;
+        if (secondsLeft <= 0) {
+            this.start();
+            return;
+        }
+        this.emit('countdown', secondsLeft);
+        this.timer = setTimeout(() => this.countdown(secondsLeft - 1), 1000);
+    }
+
+    /**
      * Objetivo: empezar a mover las serpientes movesPerSecond veces por segundo.
      * Entradas: ninguna.
      * Salidas: ninguna.
@@ -108,18 +204,39 @@ class Game extends EventEmitter {
         if (this.status !== 'waiting' && this.status !== 'countdown') return;
         this.status = 'playing';
         this.dateStart = new Date().toISOString();
-        this.timer = setInterval(() => this.eventPerTick(), this.tickMs);
+        this.nextTickAt = Date.now() + this.tickMs;
+        this.emit('start', { startedAt: this.dateStart });
+        this.emit('change', this.toState());
+        this.scheduleTick();
     }
 
     /**
-     * Objetivo: detener el ciclo del juego.
+     * Objetivo: programar el siguiente movimiento.
+     * Entradas: ninguna.
+     * Salidas: ninguna.
+     * Restricciones: cada movimiento se programa segun la hora en que le tocaba al anterior, asi los
+     *                atrasos del temporizador no se acumulan y 1 minuto de juego dura 1 minuto real.
+     *                Si el servidor se detuvo mas de un movimiento, no intenta recuperarlos de golpe.
+     */
+    scheduleTick() {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => {
+            this.eventPerTick();
+            if (this.status !== 'playing') return;
+            this.nextTickAt = Math.max(this.nextTickAt + this.tickMs, Date.now());
+            this.scheduleTick();
+        }, Math.max(0, this.nextTickAt - Date.now()));
+    }
+
+    /**
+     * Objetivo: detener la cuenta regresiva o el ciclo del juego.
      * Entradas: ninguna.
      * Salidas: ninguna.
      * Restricciones: la partida queda en 'finished' y ya no acepta movimientos. No calcula el resultado
      *                (eso lo hace finish()).
      */
     stop() {
-        clearInterval(this.timer);
+        clearTimeout(this.timer);
         this.timer = null;
         this.status = 'finished';
     }

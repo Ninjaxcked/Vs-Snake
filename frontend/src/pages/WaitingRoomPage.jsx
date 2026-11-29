@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { request, useSession } from '../session/SessionContext.jsx';
 import { EVENTS } from '../protocol/events.js';
 import useCountdown, { formatSeconds } from '../hooks/useCountdown.js';
+import useLeaveOnExit from '../hooks/useLeaveOnExit.js';
 import { formatMode, formatTheme } from '../lobby/format.js';
 
 /** Mensaje que se muestra según el motivo de lobby:cancelled. */
@@ -33,9 +34,11 @@ export default function WaitingRoomPage() {
   const [entering, setEntering] = useState(false);
   const [enterError, setEnterError] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const [started, setStarted] = useState(false); // otro jugador ya entró al tablero
   const inRoom = useRef(Boolean(initial)); // el jugador sigue en la partida en el servidor
-  const pendingLeave = useRef(null);
   const left = useCountdown(game ? Date.parse(game.expiresAt) : null);
+
+  useLeaveOnExit(socket, code, inRoom);
 
   useEffect(() => {
     if (!socket) return undefined;
@@ -62,25 +65,23 @@ export default function WaitingRoomPage() {
       setCancelReason(reason);
     };
 
+    /**
+     * Objetivo: saber que otro jugador ya entró al tablero; desde ahí la sala no expira.
+     * Entradas: state (GameState).
+     * Salidas: ninguna.
+     * Restricciones: ignora otras partidas.
+     */
+    const handleState = (state) => {
+      if (state.code === code) setStarted(true);
+    };
+
+    socket.on(EVENTS.GAME_STATE, handleState);
     socket.on(EVENTS.LOBBY_ROOM, handleRoom);
     socket.on(EVENTS.LOBBY_CANCELLED, handleCancelled);
     return () => {
+      socket.off(EVENTS.GAME_STATE, handleState);
       socket.off(EVENTS.LOBBY_ROOM, handleRoom);
       socket.off(EVENTS.LOBBY_CANCELLED, handleCancelled);
-    };
-  }, [socket, code]);
-
-  // Al salir de la pantalla, el jugador sale de la partida. Se espera un instante antes de
-  // enviarlo porque React.StrictMode (en desarrollo) desmonta y vuelve a montar el componente.
-  useEffect(() => {
-    clearTimeout(pendingLeave.current);
-    return () => {
-      pendingLeave.current = setTimeout(() => {
-        if (socket && inRoom.current) {
-          inRoom.current = false;
-          request(socket, EVENTS.LOBBY_LEAVE, { code });
-        }
-      }, 0);
     };
   }, [socket, code]);
 
@@ -104,15 +105,20 @@ export default function WaitingRoomPage() {
   /**
    * Objetivo: entrar al juego (game:enter) cuando la partida está completa.
    * Entradas: ninguna.
-   * Salidas: ninguna; si el servidor responde con error, lo muestra.
-   * Restricciones: el paso al tablero se conecta en A7 (feature/arranque-partida).
+   * Salidas: ninguna; abre el tablero (/juego/:code) o muestra el error del servidor.
+   * Restricciones: al pasar al tablero el jugador sigue en la partida (no se envía lobby:leave).
    */
   const handleEnter = async () => {
     setEntering(true);
     setEnterError('');
     const res = await request(socket, EVENTS.GAME_ENTER, { code });
+    if (res.ok) {
+      inRoom.current = false;
+      navigate(`/juego/${code}`, { replace: true });
+      return;
+    }
     setEntering(false);
-    if (!res.ok) setEnterError(res.error?.message || 'No se pudo entrar a la partida');
+    setEnterError(res.error?.message || 'No se pudo entrar a la partida');
   };
 
   if (cancelReason) {
@@ -138,9 +144,11 @@ export default function WaitingRoomPage() {
       <p className="muted">Comparte este código con los demás jugadores:</p>
       <p className="game-code" aria-label="Código de la partida">{game.code}</p>
 
-      <p className="expires" role="timer" aria-live="off">
-        {left > 0 ? <>Expira en <strong>{formatSeconds(left)}</strong></> : 'Expirando…'}
-      </p>
+      {!started && (
+        <p className="expires" role="timer" aria-live="off">
+          {left > 0 ? <>Expira en <strong>{formatSeconds(left)}</strong></> : 'Expirando…'}
+        </p>
+      )}
 
       <dl className="game-info">
         <dt>Tipo</dt><dd>{formatMode(game.mode)}</dd>
@@ -170,7 +178,8 @@ export default function WaitingRoomPage() {
           {entering ? 'Entrando…' : 'Entrar'}
         </button>
         <p className="hint" role="status">
-          {full ? 'La partida está completa.' : `Falta${missing === 1 ? '' : 'n'} ${missing} jugador${missing === 1 ? '' : 'es'}.`}
+          {started && 'Ya hay jugadores en el tablero. Presiona "Entrar".'}
+          {!started && (full ? 'La partida está completa.' : `Falta${missing === 1 ? '' : 'n'} ${missing} jugador${missing === 1 ? '' : 'es'}.`)}
         </p>
         {enterError && <p className="hint hint-error" role="alert">{enterError}</p>}
         <button type="button" className="button-secondary" onClick={handleLeave} disabled={leaving}>
